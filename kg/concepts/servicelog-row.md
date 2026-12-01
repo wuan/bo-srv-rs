@@ -38,9 +38,6 @@ decided_in:
   - dec:2026-10-30-servicelog-query-type/metric-tag-type-g-c-on-the-access-key
 related:
   - con:background-query
-ported_from:
-  - py:blitzortung/service/base.py:Blitzortung.current_data
-  - py:blitzortung/cli/webservice_insertlog.py:write_results
 ---
 
 One tab-separated line per successful data request (grid and cluster
@@ -60,8 +57,8 @@ Before changing it:
 - **Row changes reach the statistics.** The parsed row feeds the aggregation, the maps and the reports, which classify queries by `query_type` and `minute_length` (`con:background-query`).
 - **Compatibility is a decision, not a default.** The last change broke compatibility deliberately (old 14-field rows are rejected). Any new change has to decide again, in its `design.md`, whether old log files must stay readable.
 
-Python origin: the Python service aggregated usage per minute into JSON
-reports (`base.py`, `Blitzortung.current_data`) that the separate
-`bo-webservice-insertlog` tool (`webservice_insertlog.py`, `write_results`)
-turned into rows. The port writes rows
-directly; the masked-IP column of the Python format is gone.
+Origin (history): in the archived Python implementation, the service
+aggregated usage per minute into JSON reports (`base.py`,
+`Blitzortung.current_data`) that the separate `bo-webservice-insertlog` tool
+turned into rows. This service writes rows directly, and the masked-IP column
+of the Python format is gone. The Python format is no constraint any more.

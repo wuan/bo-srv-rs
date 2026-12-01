@@ -1,5 +1,5 @@
 //! `kg lint`: consistency checks between OpenSpec specs and `#[verifies]`
-//! links.
+//! links, and of the authored `kg/concepts/` files.
 //!
 //! | code | severity | meaning |
 //! | --- | --- | --- |
@@ -9,6 +9,11 @@
 //! | `duplicate-link` | warning | one function links the same ID twice |
 //! | `removed-link` | warning | a link targets an entry an active change removes |
 //! | `unlinked-scenario` | warning | a scenario has no linking test |
+//! | `invalid-concept` | error | a concept file's front matter is malformed, or its `id`/`type` is wrong |
+//! | `broken-ref` | error | a reference in a concept file does not resolve |
+//! | `unknown-field` | warning | a concept file uses a field outside the format |
+//! | `unexpected-ref-kind` | warning | a reference kind does not fit its field (e.g. `doc:` under `specified_by`) |
+//! | `duplicate-ref` | warning | a field lists the same reference twice |
 //!
 //! `unknown-link` overlaps with the compile-time check of `#[verifies]`, but
 //! also covers code the current build does not compile (feature-gated test
@@ -20,7 +25,9 @@ use std::path::{Path, PathBuf};
 
 use spec_model::{Kind, SpecIndex};
 
+use crate::concepts::{Concept, ParseError, Value};
 use crate::links::{Link, Scan};
+use crate::resolve::{self, Resolution, Resolver};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -72,6 +79,10 @@ pub struct Report {
     pub linking_functions: usize,
     pub links: usize,
     pub files: usize,
+    /// Concept files in `kg/concepts/`, including unparsable ones.
+    pub concepts: usize,
+    /// References in concept files.
+    pub references: usize,
 }
 
 impl Report {
@@ -84,15 +95,24 @@ impl Report {
 
     pub fn summary(&self) -> String {
         format!(
-            "kg lint: {}/{} scenarios linked; {} links in {} functions across {} files; {} errors, {} warnings",
+            "kg lint: {}/{} scenarios linked; {} links in {} functions across {} files; \
+             {} references in {} concepts; {} errors, {} warnings",
             self.linked_scenarios,
             self.scenarios,
             self.links,
             self.linking_functions,
             self.files,
+            self.references,
+            self.concepts,
             self.count(Severity::Error),
             self.count(Severity::Warning),
         )
+    }
+
+    /// Errors first, then by file and line.
+    pub fn sort(&mut self) {
+        self.findings
+            .sort_by(|a, b| (a.severity, &a.file, a.line).cmp(&(b.severity, &b.file, b.line)));
     }
 }
 
@@ -147,10 +167,187 @@ pub fn lint(index: &SpecIndex, scan: &Scan) -> Report {
         }
     }
 
+    report.sort();
     report
-        .findings
-        .sort_by(|a, b| (a.severity, &a.file, a.line).cmp(&(b.severity, &b.file, b.line)));
-    report
+}
+
+/// Scalar fields of a concept file.
+const SCALAR_FIELDS: &[&str] = &["id", "type", "title", "capability"];
+
+/// List fields and the reference kinds that fit each.
+const LIST_FIELDS: &[(&str, &[&str])] = &[
+    ("specified_by", &["spec"]),
+    ("defined_by", &["fn", "type", "const", "file"]),
+    ("produced_by", &["fn", "type", "const", "bin", "file"]),
+    ("consumed_by", &["fn", "type", "const", "bin", "file"]),
+    ("documented_in", &["doc"]),
+    ("fixtures_in", &["file"]),
+    ("decided_in", &["dec", "chg"]),
+    ("related", &["con"]),
+];
+
+/// Checks the concept files and adds the findings and counts to `report`.
+/// Call [`Report::sort`] afterwards.
+pub fn lint_concepts(
+    report: &mut Report,
+    resolver: &Resolver,
+    concepts: &[Concept],
+    errors: &[ParseError],
+) {
+    report.concepts += concepts.len() + errors.len();
+    for error in errors {
+        report.findings.push(Finding {
+            severity: Severity::Error,
+            code: "invalid-concept",
+            file: error.file.clone(),
+            line: error.line,
+            message: error.message.clone(),
+        });
+    }
+    for concept in concepts {
+        lint_concept(report, resolver, concept);
+    }
+}
+
+fn lint_concept(report: &mut Report, resolver: &Resolver, concept: &Concept) {
+    let mut references = 0;
+    let mut finding = |severity, code, line, message| {
+        report.findings.push(Finding {
+            severity,
+            code,
+            file: concept.file.clone(),
+            line,
+            message,
+        })
+    };
+    let expected = concept.expected_id();
+    match concept.field("id") {
+        None => finding(
+            Severity::Error,
+            "invalid-concept",
+            1,
+            format!("missing `id: {expected}`"),
+        ),
+        Some(field) if concept.scalar("id") != Some(expected.as_str()) => finding(
+            Severity::Error,
+            "invalid-concept",
+            field.line,
+            format!("`id` must be `{expected}` (the file name)"),
+        ),
+        Some(_) => {}
+    }
+    if let (Some(field), Some(kind)) = (concept.field("type"), concept.scalar("type")) {
+        if kind != "Concept" {
+            finding(
+                Severity::Error,
+                "invalid-concept",
+                field.line,
+                format!("`type` must be `Concept`, not `{kind}`"),
+            );
+        }
+    }
+
+    for field in &concept.fields {
+        let key = field.key.as_str();
+        let list_kinds = LIST_FIELDS
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|f| f.1);
+        match (&field.value, list_kinds) {
+            (Value::Scalar(value), None) if SCALAR_FIELDS.contains(&key) => {
+                if key == "capability" && !resolver.is_capability(value) {
+                    finding(
+                        Severity::Error,
+                        "broken-ref",
+                        field.line,
+                        format!(
+                            "`capability`: no OpenSpec capability `{value}` in openspec/specs/"
+                        ),
+                    );
+                }
+            }
+            (Value::List(_), None) if SCALAR_FIELDS.contains(&key) => finding(
+                Severity::Error,
+                "invalid-concept",
+                field.line,
+                format!("`{key}` must be a single value"),
+            ),
+            (Value::Scalar(_), Some(_)) => finding(
+                Severity::Error,
+                "invalid-concept",
+                field.line,
+                format!("`{key}` must be a list (one `- item` line per reference)"),
+            ),
+            (Value::List(items), Some(kinds)) => {
+                let mut seen = BTreeSet::new();
+                for item in items {
+                    let reference = item.text.as_str();
+                    report_reference(&mut finding, &mut seen, key, kinds, item.line, reference);
+                    references += 1;
+                    match resolver.resolve(reference) {
+                        Resolution::Resolved => {}
+                        Resolution::Broken(reason) => finding(
+                            Severity::Error,
+                            "broken-ref",
+                            item.line,
+                            format!("`{key}`: `{reference}`: {reason}"),
+                        ),
+                    }
+                }
+            }
+            (_, None) => finding(
+                Severity::Warning,
+                "unknown-field",
+                field.line,
+                format!(
+                    "unknown field `{key}`; known fields: {}",
+                    SCALAR_FIELDS
+                        .iter()
+                        .copied()
+                        .chain(LIST_FIELDS.iter().map(|f| f.0))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        }
+    }
+    report.references += references;
+}
+
+/// Duplicate and kind-mismatch checks for one list item.
+fn report_reference<'r>(
+    finding: &mut impl FnMut(Severity, &'static str, usize, String),
+    seen: &mut BTreeSet<&'r str>,
+    key: &str,
+    kinds: &[&str],
+    line: usize,
+    reference: &'r str,
+) {
+    if !seen.insert(reference) {
+        finding(
+            Severity::Warning,
+            "duplicate-ref",
+            line,
+            format!("`{key}` lists `{reference}` more than once"),
+        );
+    }
+    if let Some(kind) = resolve::kind(reference) {
+        if !kinds.contains(&kind) {
+            finding(
+                Severity::Warning,
+                "unexpected-ref-kind",
+                line,
+                format!(
+                    "`{key}` expects {} references, not `{kind}:`",
+                    kinds
+                        .iter()
+                        .map(|k| format!("`{k}:`"))
+                        .collect::<Vec<_>>()
+                        .join(" or ")
+                ),
+            );
+        }
+    }
 }
 
 fn check_link<'a>(
@@ -329,7 +526,8 @@ fn a() {}
         );
         assert_eq!(
             report.summary(),
-            "kg lint: 1/3 scenarios linked; 1 links in 1 functions across 1 files; 0 errors, 2 warnings"
+            "kg lint: 1/3 scenarios linked; 1 links in 1 functions across 1 files; \
+             0 references in 0 concepts; 0 errors, 2 warnings"
         );
     }
 }

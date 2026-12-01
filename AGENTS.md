@@ -1,16 +1,17 @@
 # AGENTS.md
 
-Rust port of the Python `blitzortung` JSON-RPC service and CLI tools. Build,
-run, configuration and wire formats are documented in `README.md` and `doc/`.
+Rust JSON-RPC service and CLI tools for blitzortung.org data. Build, run,
+configuration and wire formats are documented in `README.md` and `doc/`.
 
-## Python parity
+## Python origin
 
-The Python implementation ([bo-python](https://github.com/wuan/bo-python)) is
-the reference: keep wire formats, defaults and
-edge-case behaviour identical unless an OpenSpec change says otherwise. Code
-comments cite the Python origin (`blitzortung/service/base.py`, …); keep that
-citation when porting, and state the reason in a comment wherever the port
-intentionally deviates.
+The project started as a port of
+[bo-python](https://github.com/wuan/bo-python), which is archived and no
+longer followed: the OpenSpec specs define behaviour, not the Python code.
+Comments citing a Python module (`blitzortung/service/base.py`, …) record
+where a behaviour came from; keep them as history, and change that behaviour
+like any other, through an OpenSpec change. Wire compatibility with existing
+clients still matters; it is specified in OpenSpec and `doc/`, not in Python.
 
 ## Behaviour changes go through OpenSpec
 
@@ -34,9 +35,14 @@ fn merge_overlapping_is_transitive() { ... }
 
 ## Coupled files
 
-Change these together; nothing but review connects them:
+Before changing a file, run `cargo run -q -p kg -- impact <path>`. When it
+names a concept (`kg/concepts/`), read that file first: it lists everything
+that changes with it (requirements, tests, code, docs, fixtures, past
+decisions) and the rules that go with it.
 
-- **Servicelog row**: `build_row` and `access_metric_key` in `src/service_log.rs`, the parser in `src/stats/parse.rs` (`SERVICELOG_FIELDS`), and the format table in `README.md` (*Usage logging*) and `doc/service_setup.md`.
+Not yet modelled as concepts; change these together, nothing but review
+connects them:
+
 - **JSON-RPC method parameters**: names and defaults in `src/jsonrpc.rs`, the handler in `src/service.rs`, and `doc/jsonrpc_methods.md`.
 - **Settings**: `src/config.rs`, the clap options in `src/bin/`, and the precedence table in `README.md` (CLI > env > INI > default).
 
@@ -54,6 +60,7 @@ Change these together; nothing but review connects them:
 ## Tooling crates
 
 `crates/spec-model`, `crates/spec-link` (`#[verifies]`) and `crates/kg`
-(`kg lint`) are dev-only and never part of the release binaries. Their design
-and the knowledge-graph roadmap are in `doc/planning/knowledge-graph.md`;
-read it before extending them.
+(`kg lint`) are dev-only and never part of the release binaries. `kg lint`
+also resolves every reference in `kg/concepts/` (format: `kg/README.md`).
+Their design and the knowledge-graph roadmap are in
+`doc/planning/knowledge-graph.md`; read it before extending them.

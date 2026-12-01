@@ -8,9 +8,10 @@
 Rust port of the [blitzortung](https://blitzortung.org) JSON-RPC webservice,
 ported from the Python `blitzortung` package in
 [bo-python](https://github.com/wuan/bo-python) (`blitzortung/service/base.py`
-and friends; async I/O on Tokio instead of Twisted). bo-python is the reference
-implementation: source comments that cite a Python module refer to that
-repository.
+and friends; async I/O on Tokio instead of Twisted). bo-python is archived and
+this project has moved on from it: source comments that cite a Python module
+record where a behaviour came from, while the OpenSpec specs in `openspec/`
+define current behaviour.
 
 The port speaks JSON-RPC with the legacy pre-1.0 dialect for Android clients
 (`treat_zero_id_as_pre1 = True`).  Two transports are supported: **HTTP/1.1**
@@ -62,12 +63,24 @@ shows on hover in the editor.
 `kg lint` checks the other direction, which the attribute cannot see: every
 scenario must be linked from at least one test. It also reports links in code
 the current build does not compile (e.g. the `db-integration` suite), duplicate
-links, and links to requirements an active change removes. CI runs it with
-`--deny-warnings`:
+links, and links to requirements an active change removes. It also checks
+the authored knowledge in `kg/concepts/` (format: `kg/README.md`): every
+reference there must resolve, e.g. to an OpenSpec requirement, a Rust item, a
+doc heading or a `design.md` decision. CI runs it with `--deny-warnings`:
 
 ```sh
 cargo run -p kg -- lint                  # report; fails on errors only
 cargo run -p kg -- lint --deny-warnings  # as in CI
+```
+
+`kg impact` shows what a change to a concept touches: its requirements and
+scenarios, the tests linked to them, past OpenSpec changes and their
+decisions, code, docs and test fixtures, plus related concepts. It also takes
+a file or reference and reports the concepts that list it:
+
+```sh
+cargo run -p kg -- impact servicelog-row
+cargo run -p kg -- impact src/stats/parse.rs
 ```
 
 ## Run
