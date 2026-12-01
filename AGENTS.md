@@ -5,7 +5,8 @@ run, configuration and wire formats are documented in `README.md` and `doc/`.
 
 ## Python parity
 
-The Python implementation is the reference: keep wire formats, defaults and
+The Python implementation ([bo-python](https://github.com/wuan/bo-python)) is
+the reference: keep wire formats, defaults and
 edge-case behaviour identical unless an OpenSpec change says otherwise. Code
 comments cite the Python origin (`blitzortung/service/base.py`, …); keep that
 citation when porting, and state the reason in a comment wherever the port

@@ -6,8 +6,11 @@
 # bo-srv-rs
 
 Rust port of the [blitzortung](https://blitzortung.org) JSON-RPC webservice,
-ported from the Python `blitzortung` package (`blitzortung/service/base.py` and
-friends; async I/O on Tokio instead of Twisted).
+ported from the Python `blitzortung` package in
+[bo-python](https://github.com/wuan/bo-python) (`blitzortung/service/base.py`
+and friends; async I/O on Tokio instead of Twisted). bo-python is the reference
+implementation: source comments that cite a Python module refer to that
+repository.
 
 The port speaks JSON-RPC with the legacy pre-1.0 dialect for Android clients
 (`treat_zero_id_as_pre1 = True`).  Two transports are supported: **HTTP/1.1**

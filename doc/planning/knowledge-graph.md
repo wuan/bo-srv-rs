@@ -87,26 +87,29 @@ extracted (backtick identifiers in specs → code items, file paths in `tasks.md
 → modules, Python paths in comments → Python modules). Only the remainder has
 to be authored.
 
-### 3.2 Draft schema (node types)
+### 3.2 Schema (node types)
 
-| Node | ID scheme (draft) | Layer | Notes |
+Revised after E1 (§7.2). The file format of authored nodes, with every
+reference kind and link field, is in `kg/README.md`.
+
+| Node | ID scheme | Layer | Notes |
 | --- | --- | --- | --- |
 | `Capability` | `cap:strike-clustering` | L2 | = OpenSpec spec directory |
-| `Requirement` | `req:strike-clustering/merged-cluster-shape` | L2 | slug from `### Requirement:` heading (see ID stability, §3.4) |
-| `Scenario` | `scn:strike-clustering/merged-cluster-shape/union-without-holes-keeps-the-union-boundary` | L2 | from `#### Scenario:` |
+| `Requirement`, `Scenario` | `spec:strike-clustering/merged-cluster-shape` | L2 | `spec:` + the `spec-model` ID `<capability>/<slug>`, identical to the `#[verifies]` ID; slug from the `### Requirement:` / `#### Scenario:` heading (see ID stability, §3.4) |
 | `Change` | `chg:2026-10-30-servicelog-query-type` | L2 | proposal + design + tasks; status active/archived |
 | `Task` | `task:<change>/1.3` | L2 | from `tasks.md` checkbox items |
-| `Decision` | `dec:servicelog-cluster-minute-length` | L1/L2 | from `design.md` sections or authored ADR-style files |
-| `Concept` | `con:servicelog-row`, `con:minute-offset` | L1 | domain glossary entry; the hub nodes that make impact queries work |
+| `Decision` | `dec:2026-10-30-servicelog-query-type/query-type-as-column-6-not-appended-at-the-end` | L2 | extracted from the bold-lead paragraphs under `## Decisions` in `design.md`, plus the "decided:" items under `Non-Goals`; no authored decision files |
+| `Concept` | `con:servicelog-row` | L1 | authored in `kg/concepts/`; the hub nodes that make impact queries work |
 | `Setting` | `set:webservice.port` | L1/L3 | with CLI/env/INI spellings and default |
 | `RpcMethod` | `rpc:get_local_clusters` | L3/L2 | handler in code + section in `doc/jsonrpc_methods.md` |
 | `DbObject` | `db:strike_clusters` | L3 | tables/columns from `tests/schema/*.sql` and SQL in code |
 | `Binary` | `bin:bo-cluster` | L3 | from `Cargo.toml` `[[bin]]` |
 | `Module` | `mod:clustering::base` | L3 | file-level |
-| `Item` | `fn:clustering::base::merge_overlapping` | L3 | public and notable private items only (see §8 granularity) |
+| `Item` | `fn:clustering::base::merge_overlapping`, `type:stats::parse::ServiceLogRow`, `const:stats::parse::SERVICELOG_FIELDS` | L3 | module path below `src/`; public and notable private items only (see §8 granularity) |
+| `File` | `file:src/map/svg.rs` | L3 | repository-relative path; for links that are about a whole file (e.g. test fixtures) |
 | `Test` | `test:clustering::base::tests::merge_overlapping_is_transitive` | L3 | unit and integration tests |
-| `Doc` / `DocSection` | `doc:doc/jsonrpc_methods.md#interval_count-clusters` | L2 | heading-level granularity |
-| `PyModule` / `PyItem` | `py:blitzortung/service/base.py` | L1/L3 | the Python origin. Can be extracted from the Python repo if it is available locally. |
+| `Doc` / `DocSection` | `doc:doc/jsonrpc_methods.md#get_local_clusters` | L2 | file plus GitHub heading anchor |
+| `PyModule` / `PyItem` | `py:blitzortung/service/base.py:Blitzortung.current_data` | L3 | the Python origin in [bo-python](https://github.com/wuan/bo-python), resolved against a checkout |
 | `Commit` | `git:a418f56` | L4 | optional, maybe only aggregated as co-change edges |
 
 ### 3.3 Draft schema (edge types)
@@ -116,7 +119,7 @@ to be authored.
 | `HAS_REQUIREMENT`, `HAS_SCENARIO` | Capability → Requirement → Scenario | OpenSpec structure |
 | `MODIFIES` / `ADDS` / `REMOVES` | Change → Requirement | OpenSpec delta specs |
 | `HAS_TASK`, `TOUCHES` | Change → Task → Module/Doc | `tasks.md` (paths in backticks) |
-| `DECIDES` | Decision → Concept/Requirement | `design.md`, authored |
+| `DECIDED_IN` | Concept → Decision | derived: decisions of changes that modify the concept's requirements; authored only for exceptions |
 | `MENTIONS` | Requirement/Scenario/DocSection → Concept/RpcMethod/DbObject/Item | backtick identifiers (extracted, fuzzy) |
 | `IMPLEMENTS` | Module/Item → Requirement/RpcMethod | authored or inferred |
 | `VERIFIES` | Test → Scenario/Requirement | **the missing link today**, see §4.3 |
@@ -125,7 +128,13 @@ to be authored.
 | `CONFIGURES` | Setting → Binary/Module | `config.rs` / clap / README table |
 | `READS` / `WRITES` | Item/Binary → DbObject | SQL strings in code (extracted) |
 | `CALLS`, `CONTAINS`, `DEFINED_IN` | code structure | extracted (rust-analyzer/SCIP or `syn`) |
-| `PRODUCES` / `CONSUMES` | Binary/Item → Concept (e.g. servicelog row) | authored. This is what links `bo-webservice` to `bo-servicelog-stats`. |
+| `PRODUCED_BY` / `CONSUMED_BY` | Concept → Item/Binary | authored seeds (e.g. `build_row`, `parse_row`), the rest derived via the code graph. This is what links `bo-webservice` to `bo-servicelog-stats`. |
+| `DEFINED_BY` | Concept → Item | authored seed: the code that implements the concept's rule (e.g. `LocalQuery::is_offline`) |
+| `SPECIFIED_BY` | Concept → Requirement/Scenario | derived from `CAPABILITY`, plus authored links into other capabilities |
+| `CAPABILITY` | Concept → Capability | authored, one per concept; derives `SPECIFIED_BY` |
+| `DOCUMENTED_IN` | Concept → Doc/DocSection | authored for the primary docs; others by heuristic (Markdown links to them, mentions of the concept's identifiers) |
+| `FIXTURES_IN` | Concept → File | heuristic: string literals that look like instances (e.g. ≥ 14 tabs for a servicelog row) |
+| `RELATED` | Concept ↔ Concept | authored |
 | `CO_CHANGES_WITH` | Module ↔ Module (weight) | git history |
 
 Every edge carries **provenance**: `source_file`, `line`, `extractor`
@@ -160,28 +169,16 @@ heuristic guess.
 
   ```text
   kg/
-    concepts/servicelog-row.md
-    decisions/servicelog-cluster-minute-length.md
-    python/service-base.md        # PyModule + mapping and deviations
-    settings.yaml                 # tabular data stays tabular
+    README.md                     # format reference
+    concepts/servicelog-row.md    # one file per concept (E1)
+    python.yaml                   # planned: Rust module -> bo-python module, deviations (Q5, §7.2)
+    settings.yaml                 # planned: tabular data stays tabular
   ```
 
-  ```markdown
-  ---
-  id: con:servicelog-row
-  type: Concept
-  title: Servicelog row
-  links:
-    produced_by: [fn:service_log::build_row, bin:bo-webservice]
-    consumed_by: [fn:stats::parse::parse_row, bin:bo-servicelog-stats]
-    specified_by: [req:servicelog/servicelog-row-format]
-    documented_in: [doc:README.md#servicelog, doc:doc/service_setup.md]
-  ---
-  One tab-separated line per recorded JSON-RPC request in
-  `servicelog_YYYY-MM-DD`. 15 logical fields since change
-  `chg:2026-10-30-servicelog-query-type`. Producer and parser must change
-  together.
-  ```
+  The format reference is `kg/README.md`; `kg/concepts/servicelog-row.md` is
+  the worked example from E1. Link fields are top-level front-matter keys
+  (`produced_by:`, `documented_in:`, …), each a list of prefixed references.
+  Decisions are not authored files (see §3.2).
 
 - **Tabular facts** (settings, the Python→Rust module map) may use a single YAML file per table instead of one file per row. This is to be decided per type.
 
@@ -416,10 +413,10 @@ Conclusions for this plan:
 
 Built: `kg/README.md` (format reference: reference kinds and link fields),
 `kg/concepts/servicelog-row.md` and `kg/concepts/background-query.md`. They
-hold 40 typed references; a throwaway resolver (not yet part of `kg lint`)
-resolves 39 of them against the repo. The remaining one is the Python origin,
-which cannot be checked without the Python repository. A negative test
-confirmed it reports broken `fn:`, `doc:` and `spec:` references.
+hold 42 typed references; a throwaway resolver (not yet part of `kg lint`)
+resolves all 42, the two `py:` references against a checkout of
+[bo-python](https://github.com/wuan/bo-python). Negative tests confirmed it
+reports broken `fn:`, `doc:`, `spec:` and `py:` references.
 
 **Q1 (impact): answerable.** Starting at `con:servicelog-row` and following
 its links, its `related` concept, the `#[verifies]` tests of its
@@ -435,22 +432,60 @@ producer side, and text search added the parser and some docs. Two caveats:
 requirements and scenarios link to their tests through `#[verifies]`, and
 `kg lint` reports 29/29.
 
-**Authored vs. derivable.** Classifying the 40 references by what could
+**Q2 (context): answerable for the modelled area.** `con:servicelog-row`
+plus its links gives the requirements, all six decisions with their rejected
+alternatives, the writer and parser, docs, test fixtures, the Python origin
+and the related stats concept. The prose adds the rules no link carries.
+Strike clustering and the other areas have no concepts yet, so for them Q2 is
+only as good as OpenSpec and a code graph.
+
+**Q3 (precedent): partial; needs git history.** The row format changed in
+five commits (`1c3614c`, `eb44a28`, `109d0b4`, `7738e62`, `f60ce37`), but only
+the last went through OpenSpec, which the repository adopted on 2026-10-21.
+Only that one has a `design.md` with decisions. The four earlier changes are
+reachable only through git, as commits touching the concept's writer and
+README together. So precedent needs the L4 git extractor (commits per
+concept, via its `produced_by`/`documented_in` files), and for older changes
+it yields what happened, not why.
+
+**Q5 (gaps): partial.** "Scenarios without tests" is answered by `kg lint`
+(none). "Python modules not ported yet" is not reliably answerable from what
+the repository records. Rust comments and docs cite 27 bo-python modules,
+which fails in both directions:
+
+- 12 of bo-python's 37 modules are never cited, but several of them are ported (e.g. `builder/base.py` → `src/builder.rs`), so "uncited" does not mean "unported".
+- Two citations point nowhere: `blitzortung/clustering/base.py` and `pdist.py` do not exist on bo-python's `main`, although `src/clustering/mod.rs` and `Cargo.toml` say the code was ported from `blitzortung.clustering`. Where that source lives is an open question.
+
+Answering Q5 therefore needs an explicit, checkable `ported_from` per Rust
+module, linted against a bo-python checkout like the `py:` references here.
+
+**Q6 (consistency): partial.** Broken references in `kg/` are detectable (the
+resolver). Stale prose is not, in general: the wrong "which methods are
+logged" sentence in `src/service_log.rs` surfaced only because it was read.
+One class is cheap to catch, though: the same module doc's "Shutdown"
+paragraph linked to a type that never existed, and `cargo doc` reported it as
+a broken intra-doc link. Across the crate, `cargo doc` now reports one more
+unresolved link (`NoopMetrics` in `src/bin/bo-webservice.rs`; the type exists,
+only the path is missing) and seven links to private items. Running `cargo doc`
+with `-D rustdoc::broken_intra_doc_links` in CI would keep that class at zero.
+
+**Authored vs. derivable.** Classifying the 42 references by what could
 produce them:
 
 | Source | References | Examples |
 | --- | --- | --- |
-| must be authored | 8 (20%) | the seeds `build_row`, `parse_row`, `LocalQuery::is_offline`; README sections as the primary docs; the `related` concept links; the `client-user-agent` requirement |
-| derivable exactly | 25 (62%) | the other `servicelog` requirements (from one concept → capability mapping); other producers and consumers (code graph from the seeds); all `decided_in` (decisions of changes that modify the concept's requirements); `ported_from` (comment citing `base.py`); callers of `is_offline` |
-| derivable by heuristic | 7 (18%) | docs linking to the README section or mentioning `servicelog_YYYY-MM-DD`; `fixtures_in` from string literals with ≥ 14 tabs |
+| must be authored | 9 (21%) | the seeds `build_row`, `parse_row`, `LocalQuery::is_offline`; README sections as the primary docs; the `related` concept links; the `client-user-agent` requirement; the Python row writer `write_results` (Rust comments cite only the tool name) |
+| derivable exactly | 26 (62%) | the other `servicelog` requirements (from one concept → capability mapping); other producers and consumers (code graph from the seeds); all `decided_in` (decisions of changes that modify the concept's requirements); `ported_from` (comment citing `base.py`); callers of `is_offline` |
+| derivable by heuristic | 7 (17%) | docs linking to the README section or mentioning `servicelog_YYYY-MM-DD`; `fixtures_in` from string literals with ≥ 14 tabs |
 
 Derivation would also have been **more complete than authoring**: the
 change's sixth decision (metric tag `type=G|C`) concerns `access_metric_key`,
-which the concept lists as a producer, but it was missed in `decided_in`. So
+which the concept lists as a producer, but the first version of the concept
+missed it in `decided_in`. It is added now and counted above as derivable. So
 an authored concept should be small (seeds, primary docs, related concepts,
 prose) and the rest derived.
 
-**Schema findings** (fold into §3 before Phase 2):
+**Schema findings** (folded into §3 and §4.2):
 
 1. **IDs:** use the implemented `spec-model` scheme, `spec:<capability>/<slug>` (identical to the `#[verifies]` ID), instead of the draft `req:`/`scn:` three-level IDs in §3.2.
 2. **Decisions need no `kg/` files.** The bold-lead paragraphs under `## Decisions` in `design.md` are addressable as `dec:<change>/<slug>` and extractable. The `Non-Goals` items marked "decided:" are decisions too, which a bold-lead extractor would miss.
@@ -458,9 +493,9 @@ prose) and the rest derived.
 4. **Concepts expose spec gaps.** The full row format is specified only in the README table, and the background/interactive rule only in code. Both are candidates for OpenSpec requirements, which the concepts would then link to.
 5. **Concepts carry what no graph holds:** "writer and parser change in the same commit", "compatibility is a per-change decision", "count logical fields, not tabs". That prose is the most valuable part for an agent and has no derivable equivalent.
 
-Side finding: the module doc of `src/service_log.rs` still says only the three
-grid methods are logged. That doc went stale in this very change: a
-`documented_in` link from the concept to module docs would have flagged it.
+Side finding: the module doc of `src/service_log.rs` said only the three grid
+methods are logged; it went stale in this very change. It is fixed, together
+with the "Shutdown" paragraph's link to a non-existent type (see Q6).
 
 Recommended next step (Phase 2): turn the resolver into `kg lint` checks for
 `kg/` files (broken references, as errors), then add `kg impact <concept>`,
@@ -475,7 +510,7 @@ at first.
 Design:
 
 - **Granularity of code nodes:** file/module level only, or items? Item-level makes `VERIFIES` and `IMPLEMENTS` precise but grows the graph and the extraction effort.
-- **Python origin:** is the Python `blitzortung` repository available locally to extract `PyModule`/`PyItem` nodes, or are they authored stubs?
+- **Python origin:** answered. The reference implementation is [bo-python](https://github.com/wuan/bo-python) (public, `main`), so `PyModule`/`PyItem` nodes can be extracted from a checkout rather than authored. Open: how `kg` gets that checkout (a path setting, or a pinned clone in CI).
 - **Concept nodes** are the hubs that make impact queries work, and they are authored. Who keeps them current? Options: an OpenSpec `tasks.md` rule ("update affected `kg/` concepts"), a check in `kg lint` that flags concepts whose linked code changed in a PR without touching the concept file.
 - **ID stability** for spec headings (§3.4).
 - **OpenSpec integration:** add rules to `openspec/config.yaml` (e.g. proposals must name affected concepts; tasks must name the `#[verifies]` test for each new scenario)?
@@ -501,7 +536,7 @@ E4 should compare against it, not against nothing.
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
 | 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Done:** E0 (§7.1): the code layer is covered off the shelf, the intent layer is not | — |
-| 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): `kg/` format plus two concepts. Q1 is answerable (14/14 files, hindsight-biased) and Q4 already is; ~20% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
+| 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3, Q5 and Q6 are partial and need Phase 2 work (git extractor, `kg/python.yaml` linted against bo-python, `cargo doc` broken-link check). ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
 | 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Open:** further extractors (backtick refs, Python origin, `tasks.md` paths) and the in-memory graph | lint is green and useful on its own |
 | 3 | DB backend spike (E3) + MCP server (`rmcp`, stdio) with the tools from §5.1 | backend decision |
 | 4 | Agent A/B evaluation (E4) | go / shrink / stop |
