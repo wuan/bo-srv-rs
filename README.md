@@ -35,6 +35,38 @@ cargo test --features db-integration --test postgres_integration -- --nocapture
 Set `BLITZORTUNG_TEST_POSTGIS_IMAGE` to override the default
 `imresamu/postgis:18-3.6` image.
 
+### Linking tests to specs
+
+Tests declare which OpenSpec requirements or scenarios (`openspec/specs/`) they
+verify with the `#[verifies]` attribute from `crates/spec-link`:
+
+```rust
+use spec_link::verifies;
+
+#[verifies("strike-clustering/transitive-overlap-merges-into-one-cluster")]
+#[test]
+fn merge_overlapping_is_transitive() { /* ... */ }
+```
+
+IDs are `<capability>/<slug>`: the slug is the lowercased `#### Scenario:` (or
+`### Requirement:`) heading with every run of non-alphanumeric characters
+replaced by `-`. Scenarios of active changes (`openspec/changes/<name>/specs/`)
+can be linked before the change is archived. An unknown ID is a compile error
+that suggests the closest existing ID, and editing a spec re-checks the tests
+linking to it. The linked scenario text is added to the test's rustdoc, so it
+shows on hover in the editor.
+
+`kg lint` checks the other direction, which the attribute cannot see: every
+scenario must be linked from at least one test. It also reports links in code
+the current build does not compile (e.g. the `db-integration` suite), duplicate
+links, and links to requirements an active change removes. CI runs it with
+`--deny-warnings`:
+
+```sh
+cargo run -p kg -- lint                  # report; fails on errors only
+cargo run -p kg -- lint --deny-warnings  # as in CI
+```
+
 ## Run
 
 ```sh

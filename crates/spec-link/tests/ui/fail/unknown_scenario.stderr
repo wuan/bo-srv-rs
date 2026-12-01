@@ -1,0 +1,5 @@
+error: no requirement or scenario with spec id `demo/two-things-become-on`; did you mean `demo/two-things-become-one`?
+ --> tests/ui/fail/unknown_scenario.rs:3:12
+  |
+3 | #[verifies("demo/two-things-become-on")]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,11 @@
+error: no requirement or scenario with spec id `demo/archived-scenario`
+ --> tests/ui/fail/archived_and_multiple.rs:4:12
+  |
+4 | #[verifies("demo/archived-scenario", "demo/two-things-become-one", "demo/nope")]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: no requirement or scenario with spec id `demo/nope`
+ --> tests/ui/fail/archived_and_multiple.rs:4:68
+  |
+4 | #[verifies("demo/archived-scenario", "demo/two-things-become-one", "demo/nope")]
+  |                                                                    ^^^^^^^^^^^

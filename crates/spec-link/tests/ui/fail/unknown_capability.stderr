@@ -1,0 +1,5 @@
+error: unknown capability `dmeo` in spec id `dmeo/two-things-become-one`; known capabilities: `demo`
+ --> tests/ui/fail/unknown_capability.rs:3:12
+  |
+3 | #[verifies("dmeo/two-things-become-one")]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

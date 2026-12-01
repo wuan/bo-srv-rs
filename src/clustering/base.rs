@@ -402,6 +402,7 @@ fn format_duration_iso_positive(seconds: i64) -> String {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use spec_link::verifies;
 
     fn strike(x: f64, y: f64) -> Strike {
         Strike::new(
@@ -641,6 +642,10 @@ mod tests {
             .collect()
     }
 
+    #[verifies(
+        "strike-clustering/two-overlapping-areas-become-one-cluster",
+        "strike-clustering/union-without-holes-keeps-the-union-boundary"
+    )]
     #[test]
     fn merge_overlapping_combines_overlapping_clusters() {
         let clustering = Clustering::new();
@@ -659,6 +664,7 @@ mod tests {
         assert!(contains_point(&merged[0].shape, 2.5, 2.5));
     }
 
+    #[verifies("strike-clustering/transitive-overlap-merges-into-one-cluster")]
     #[test]
     fn merge_overlapping_is_transitive() {
         let clustering = Clustering::new();
@@ -675,6 +681,10 @@ mod tests {
         assert_eq!(merged[0].members, vec![0, 1, 2]);
     }
 
+    #[verifies(
+        "strike-clustering/disjoint-areas-stay-separate",
+        "strike-clustering/touching-areas-do-not-merge"
+    )]
     #[test]
     fn merge_overlapping_keeps_disjoint_and_touching_clusters_separate() {
         let clustering = Clustering::new();
@@ -698,6 +708,7 @@ mod tests {
         assert_eq!(touching.len(), 2);
     }
 
+    #[verifies("strike-clustering/a-union-with-a-hole-falls-back-to-a-covering-ring")]
     #[test]
     fn merge_overlapping_falls_back_when_union_has_a_hole() {
         let clustering = Clustering::new();
@@ -729,6 +740,11 @@ mod tests {
         assert_eq!(merged[0].shape, expected);
     }
 
+    #[verifies(
+        "strike-clustering/two-overlapping-areas-become-one-cluster",
+        "strike-clustering/merged-cluster-keeps-a-single-closed-shape",
+        "strike-clustering/union-without-holes-keeps-the-union-boundary"
+    )]
     #[test]
     fn build_clusters_merges_overlapping_areas() {
         // A ring of strikes whose hull encloses a separate triple: the closest
@@ -781,6 +797,7 @@ mod tests {
         );
     }
 
+    #[verifies("strike-clustering/overlapping-areas-from-different-intervals-do-not-merge")]
     #[test]
     fn overlapping_areas_in_different_intervals_do_not_merge() {
         // Merging only happens inside one `build_clusters` call, so clusters

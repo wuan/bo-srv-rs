@@ -6,6 +6,13 @@ description = "Rust port of the blitzortung JSON-RPC webservice/service layer (L
 license = "Apache-2.0"
 default-run = "bo-webservice"
 
+# Development tooling lives in `crates/` (not part of the release binaries):
+# `spec-model` parses the OpenSpec specs, `spec-link` provides the
+# `#[verifies("capability/scenario")]` test attribute built on it, and `kg`
+# is the CLI (`cargo run -p kg -- lint`) checking specs and links together.
+[workspace]
+members = [".", "crates/spec-model", "crates/spec-link", "crates/kg"]
+
 [[bin]]
 name = "bo-webservice"
 path = "src/bin/bo-webservice.rs"
@@ -97,6 +104,9 @@ geo = "0.33"
 geographiclib-rs = "0.2"
 
 [dev-dependencies]
+# `#[verifies("capability/scenario")]`: compile-time checked links from tests to
+# OpenSpec scenarios (see `crates/spec-link`).
+spec-link = { path = "crates/spec-link" }
 tokio = { version = "1", features = ["full"] }
 # Ephemeral PostGIS container for the database integration suite. The
 # `blocking` feature enables `SyncRunner`, so the fixture can start the
