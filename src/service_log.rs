@@ -1,7 +1,8 @@
 //! In-process per-request usage logging.
 //!
-//! Every successful `get_strikes_grid` / `get_global_strikes_grid` /
-//! `get_local_strikes_grid` request is pushed onto a bounded queue.  A dedicated
+//! Every successful grid request (`get_strikes_grid` / `get_global_strikes_grid`
+//! / `get_local_strikes_grid`) and cluster request (`get_global_clusters` /
+//! `get_local_clusters`) is pushed onto a bounded queue.  A dedicated
 //! **background OS thread** consumes the queue, enriches each entry (GeoIP
 //! country/city, client platform/version) and appends one tab-separated row per
 //! request to `{log_dir}/servicelog_{YYYY-MM-DD}`.
@@ -28,10 +29,10 @@
 //!
 //! ## Shutdown
 //!
-//! Dropping the [`ServiceLogHandle`] closes the channel; the consumer drains the
-//! remaining entries, flushes the file and exits.  [`ServiceLogHandle::shutdown`]
-//! does this deterministically and joins the thread.  The `bo-webservice` binary
-//! drives it on `SIGINT`/`SIGTERM` (see its `main`).
+//! Dropping the last [`UsageLogSender`] closes the queue; the consumer drains the
+//! remaining entries, flushes the file and exits.  [`UsageLogConsumer::shutdown`]
+//! waits for that and joins the thread.  The `bo-webservice` binary drives it on
+//! `SIGINT`/`SIGTERM` (see its `main`).
 //!
 //! ## Enabling
 //!

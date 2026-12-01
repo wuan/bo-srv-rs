@@ -383,6 +383,91 @@ E4 is the decisive experiment. Since the archived changes record exactly which
 files were touched (`tasks.md` plus the git diff), they make a ready-made
 ground truth for "did the agent find everything it needed to change?".
 
+### 7.1 E0 result: codebase-memory-mcp on bo-srv-rs (2026-12-01)
+
+Setup: codebase-memory-mcp v0.12.1 (MIT), checksum-verified release binary,
+driven through its CLI (no MCP client registration), index in a scratch
+cache. Indexing the whole repository took **2 s**: 2,930 nodes, 14,066 edges
+(Rust code, Markdown sections, SQL, CI files). Evidence came from CLI queries
+plus read-only inspection of its SQLite index.
+
+| Question | Verdict | Evidence |
+| --- | --- | --- |
+| Q1 impact | **partial** | Callers of `build_row` are complete (27, including tests and the path through `main`). Name-based resolution adds false edges, e.g. `kg`'s `scan_source` as a caller of `parse_row` (via `syn::parse_file` vs. `stats::parse_file`), and `str::is_empty` resolved to `Row::is_empty`. The *format coupling* between producer `build_row` and parser `parse_row` is absent: no path connects them. Git co-change edges (`FILE_CHANGES_WITH`) are a real signal (e.g. `README.md` ↔ `src/stats/render.rs`, score 0.80), but none exist for `src/service_log.rs`. Text search over code and docs (`search_code`) finds `SERVICELOG_FIELDS` in the parser, the archived change and `AGENTS.md`. |
+| Q2 context | **partial** | Structural and text search work well. Doc→code `MENTIONS` (375) mostly target files or folders; symbol targets come from name matching and are often wrong (section "Architecture" → `from_line`). There is no capability concept. |
+| Q3 precedent | **no** | The ADR is one free-form document per project (PURPOSE/STACK/…), not decisions addressable by topic; none exists here. Archived OpenSpec changes are reachable only through text search. |
+| Q4 traceability | **partial** | Tests calling `merge_overlapping` are found via `CALLS` (functions carry `is_test`). Test→scenario links are not: the `#[verifies("…")]` strings are stored verbatim in each function's `decorators` property but never resolved. Scenario sections have only structural `DEFINES` edges. |
+| Q5 gaps | **no** | "Scenarios without tests" cannot be expressed; there are no Python-origin nodes. |
+| Q6 consistency | **partial** | A `doc_link_unresolved` table records doc references that do not resolve: 16 *missing* (e.g. README's `Config.get_username()`, a Python name), 30 *ambiguous*, 19 *external*. Spec ↔ test consistency is not covered (that is `kg lint`). |
+
+Further observations:
+
+- Archived changes and the `spec-model` test fixtures are indexed as peers of the live specs, with no notion of active vs. archived.
+- Not evaluated: MCP mode with a real agent session, semantic search quality, and the CBM Lens UI.
+
+Conclusions for this plan:
+
+1. **The code layer (L3) is a commodity.** Call graphs, symbol search and co-change are good enough and fast. `kg` will not extract `CALLS`-level code structure; the `syn` scan stays limited to `#[verifies]` attributes and similar markers.
+2. **The intent layer is the gap, as hypothesised in §1.** Capabilities, requirements, scenarios, the test↔scenario links, decisions by topic, concepts such as the servicelog row, and the Python origin are missing or text-only. This is `kg`'s scope.
+3. **Use both side by side.** An agent can use codebase-memory-mcp for "who calls X" and `kg` for "which requirement, scenario, decision or concept does X belong to". Reading its SQLite index from `kg` would couple us to an unversioned internal schema, so `kg` does not.
+4. **Ideas worth taking over:** recording *unresolved* doc references as a first-class lint result (planned for the backtick extractor in Phase 2), and git co-change as a weighted `CO_CHANGES_WITH` edge (already in §3.3).
+
+### 7.2 E1 result: hand-built `kg/` for `servicelog-query-type` (2026-12-01)
+
+Built: `kg/README.md` (format reference: reference kinds and link fields),
+`kg/concepts/servicelog-row.md` and `kg/concepts/background-query.md`. They
+hold 40 typed references; a throwaway resolver (not yet part of `kg lint`)
+resolves 39 of them against the repo. The remaining one is the Python origin,
+which cannot be checked without the Python repository. A negative test
+confirmed it reports broken `fn:`, `doc:` and `spec:` references.
+
+**Q1 (impact): answerable.** Starting at `con:servicelog-row` and following
+its links, its `related` concept, the `#[verifies]` tests of its
+requirements, and code-graph users of its types reaches **all 14 files** that
+commit `f60ce37` touched, plus one unchanged file (`src/bin/bo-webservice.rs`,
+the producing binary). For comparison, E0's call graph reached only the
+producer side, and text search added the parser and some docs. Two caveats:
+
+- The recall is **inflated by hindsight**: the concepts were written knowing the diff. The fair test is E4 (an agent planning an unseen change).
+- `src/stats/mod.rs` is reached only through the code layer (it uses `ServiceLogRow`), so the impact walk needs a code graph for completeness. This confirms E0's "use both side by side".
+
+**Q4 (traceability): already answerable** without `kg/`: the change's
+requirements and scenarios link to their tests through `#[verifies]`, and
+`kg lint` reports 29/29.
+
+**Authored vs. derivable.** Classifying the 40 references by what could
+produce them:
+
+| Source | References | Examples |
+| --- | --- | --- |
+| must be authored | 8 (20%) | the seeds `build_row`, `parse_row`, `LocalQuery::is_offline`; README sections as the primary docs; the `related` concept links; the `client-user-agent` requirement |
+| derivable exactly | 25 (62%) | the other `servicelog` requirements (from one concept → capability mapping); other producers and consumers (code graph from the seeds); all `decided_in` (decisions of changes that modify the concept's requirements); `ported_from` (comment citing `base.py`); callers of `is_offline` |
+| derivable by heuristic | 7 (18%) | docs linking to the README section or mentioning `servicelog_YYYY-MM-DD`; `fixtures_in` from string literals with ≥ 14 tabs |
+
+Derivation would also have been **more complete than authoring**: the
+change's sixth decision (metric tag `type=G|C`) concerns `access_metric_key`,
+which the concept lists as a producer, but it was missed in `decided_in`. So
+an authored concept should be small (seeds, primary docs, related concepts,
+prose) and the rest derived.
+
+**Schema findings** (fold into §3 before Phase 2):
+
+1. **IDs:** use the implemented `spec-model` scheme, `spec:<capability>/<slug>` (identical to the `#[verifies]` ID), instead of the draft `req:`/`scn:` three-level IDs in §3.2.
+2. **Decisions need no `kg/` files.** The bold-lead paragraphs under `## Decisions` in `design.md` are addressable as `dec:<change>/<slug>` and extractable. The `Non-Goals` items marked "decided:" are decisions too, which a bold-lead extractor would miss.
+3. **New edge types** used here but missing in §3.3: `documented_in`, `fixtures_in`, `defined_by`, and a concept → capability mapping (to derive `specified_by`).
+4. **Concepts expose spec gaps.** The full row format is specified only in the README table, and the background/interactive rule only in code. Both are candidates for OpenSpec requirements, which the concepts would then link to.
+5. **Concepts carry what no graph holds:** "writer and parser change in the same commit", "compatibility is a per-change decision", "count logical fields, not tabs". That prose is the most valuable part for an agent and has no derivable equivalent.
+
+Side finding: the module doc of `src/service_log.rs` still says only the three
+grid methods are logged. That doc went stale in this very change: a
+`documented_in` link from the concept to module docs would have flagged it.
+
+Recommended next step (Phase 2): turn the resolver into `kg lint` checks for
+`kg/` files (broken references, as errors), then add `kg impact <concept>`,
+which combines authored links with derived ones (OpenSpec, `#[verifies]`,
+`design.md` decisions). Leave the code-graph part to an external code graph
+at first.
+
 ---
 
 ## 8. Open questions and risks
@@ -415,8 +500,8 @@ E4 should compare against it, not against nothing.
 
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
-| 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Open:** E0 | — |
-| 1 | Schema v0 + hand-built `kg/` for one change (E1) | schema covers Q1–Q6 for that change |
+| 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Done:** E0 (§7.1): the code layer is covered off the shelf, the intent layer is not | — |
+| 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): `kg/` format plus two concepts. Q1 is answerable (14/14 files, hindsight-biased) and Q4 already is; ~20% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
 | 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Open:** further extractors (backtick refs, Python origin, `tasks.md` paths) and the in-memory graph | lint is green and useful on its own |
 | 3 | DB backend spike (E3) + MCP server (`rmcp`, stdio) with the tools from §5.1 | backend decision |
 | 4 | Agent A/B evaluation (E4) | go / shrink / stop |
