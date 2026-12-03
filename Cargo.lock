@@ -1666,9 +1666,9 @@ dependencies = [
 
 [[package]]
 name = "maxminddb-writer"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6c7c40ae250626043025c6f20beea92ef702280ad53318d60357a85cb11db34"
+checksum = "9946300c59c0e4d4ae42537d63de2a71a0fcc4087984669c89d2099b177cd387"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
