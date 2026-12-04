@@ -400,6 +400,7 @@ fn libc_flock(fd: i32, operation: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spec_link::verifies;
 
     /// A message-bearing leaf error, used to fake a source chain.
     #[derive(Debug)]
@@ -561,6 +562,7 @@ mod tests {
 
     /// The importer sink uses `org.blitzortung.import` by default and honours
     /// an explicitly configured prefix.
+    #[verifies("settings/importers-default-to-the-import-prefix")]
     #[test]
     fn build_import_metrics_uses_import_prefix_by_default() {
         let receiver = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();
@@ -586,6 +588,7 @@ mod tests {
     }
 
     /// An explicitly configured `[statsd] prefix` is passed through unchanged.
+    #[verifies("settings/a-configured-prefix-is-used-by-importers")]
     #[test]
     fn build_import_metrics_honours_configured_prefix() {
         let receiver = std::net::UdpSocket::bind(("127.0.0.1", 0)).unwrap();

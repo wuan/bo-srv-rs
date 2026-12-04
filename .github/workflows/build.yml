@@ -170,6 +170,13 @@ jobs:
       - name: Lint spec links
         run: cargo run -p kg -- lint --deny-warnings
 
+      # A broken or ambiguous intra-doc link usually means a doc comment
+      # went stale (it names an item that was renamed or never existed).
+      - name: Check doc links
+        run: cargo doc --no-deps --workspace
+        env:
+          RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
+
       - name: Run Clippy
         run: cargo clippy --workspace --message-format=json &> clippy.json
 

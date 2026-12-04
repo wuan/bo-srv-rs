@@ -33,7 +33,9 @@ sudo ./install_release.sh
 
 ## Configuration
 
-The service reads `/etc/blitzortung.conf` (see the README for the full format):
+The service reads `./blitzortung.conf` (relative to the unit's working
+directory) if it exists, else `/etc/blitzortung.conf` (see the README for the
+full format):
 
 ```ini
 [webservice]

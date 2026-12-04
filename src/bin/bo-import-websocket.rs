@@ -40,8 +40,8 @@ fn main() {
 
     // Metrics use the importer prefix (`org.blitzortung.import`) with the
     // configured `[statsd]` receiver; a missing daemon never blocks the import.
-    // In `--test` mode the database (and thus the config) is not opened, so the
-    // importer metrics fall back to the built-in receiver defaults.
+    // In `--test` mode the database is not opened, but the config is still
+    // read for the StatsD receiver.
     let config = Config::from_env();
 
     let executor: Option<Arc<dyn QueryExecutor>> = if ws_options.test {

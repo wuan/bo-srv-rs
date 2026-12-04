@@ -510,6 +510,40 @@ which combines authored links with derived ones (OpenSpec, `#[verifies]`,
 `design.md` decisions). Leave the code-graph part to an external code graph
 at first.
 
+### 7.3 Two more concepts, without OpenSpec coverage (2026-12-04)
+
+Built: `kg/concepts/rpc-method-parameters.md` (names, order, required flags
+and defaults of the data methods) and `kg/concepts/settings.md` (CLI > env >
+INI > default). They replace the last hand-written "Coupled files" bullets in
+`AGENTS.md`. All 44 new references resolve.
+
+**The key difference to E1: nothing is derived.** Neither area has an OpenSpec
+capability, so `kg impact` finds no requirements, no `#[verifies]` tests, no
+changes and no decisions; it shows exactly the authored links. In E1, the
+62% "derivable exactly" came from OpenSpec, which `kg` implements. Here the
+derivable part needs a code graph, which `kg` does not have:
+
+| Concept | References | must be authored | code graph | heuristic |
+| --- | --- | --- | --- | --- |
+| `rpc-method-parameters` | 26 | 8 (31%): the seed `method_spec`, the validation constants and `TimeConstraint` (another module, not reachable from the seed by calls), two primary doc sections, `related` | 10 (38%): `method_defaults`, `resolve_args`, `invoke` and the 7 handlers | 8 (31%): three more doc sections naming the parameters; the 5 files with literal positional `"params": [...]` arrays |
+| `settings` | 18 | 3 (17%): the seed `Config`, the two primary doc sections | 11 (61%): the rest of `config.rs` and the 8 users of `Config` | 4 (22%): two more README sections naming `BO_*` variables; the two files with inline INI text |
+
+So the authored share (17–31%, 25% combined) is close to E1's 21%, but today
+`kg` cannot derive any of the rest for these concepts, so the concept files
+carry all of it by hand, and nothing keeps those lists complete.
+
+No usable ground truth exists in history for these two concepts: the commits
+that changed parameters (`20d419f`, adding the cluster methods) also touched
+the cache, metrics and integration tests, i.e. a broader "add a method"
+change, and the settings commits predate the current layout.
+
+Findings:
+
+1. **Spec gaps decide how much `kg` can derive.** An OpenSpec capability for the JSON-RPC methods (parameters, defaults, errors, clamping) and one for settings would bring tests, changes and decisions into `kg impact`, and `#[verifies]` coverage into CI. `AGENTS.md` says wire compatibility "is specified in OpenSpec and `doc/`"; for the parameters it is only in `doc/`. **Closed (2026-12-04)** by the change `specify-rpc-parameters-and-settings`: new capabilities `rpc-parameters` (9 requirements, 17 scenarios) and `settings` (10 requirements, 20 scenarios), all scenarios linked to tests (66/66 overall). With `capability:` in the two concepts, `kg impact` now derives 26 and 30 spec entries, 17 and 27 tests, and the change with its decisions. Writing the specs also corrected nine doc and comment statements that contradicted the code, added four tests where only weak ones existed, and left six questionable behaviours deliberately unspecified (listed in that change's `design.md`).
+2. **Without specs, the code graph is the bottleneck.** The `consumed_by` lists (handlers, users of `Config`) are what a call graph produces; written by hand they drift.
+3. **Writing a concept is also a review.** It surfaced that out-of-range times are silently clamped (`TimeConstraint::enforce`), that extra positional values are ignored, and that the README's config-file docs had no heading of their own (they sat under "LSP framing mode"; now `### Configuration`).
+4. **The `cargo doc` broken-link check is cheap and works.** Making broken intra-doc links an error (now a CI step) found two ambiguous module links (`pdist`, `aggregate`) and the unqualified `NoopMetrics` link. All three are fixed.
+
 ---
 
 ## 8. Open questions and risks
@@ -544,7 +578,7 @@ E4 should compare against it, not against nothing.
 | --- | --- | --- |
 | 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Done:** E0 (§7.1): the code layer is covered off the shelf, the intent layer is not | — |
 | 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3 and Q6 are partial and need Phase 2 work (git extractor, `cargo doc` broken-link check); Q5 is answered by `kg lint` now that its Python half is dropped. ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
-| 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). **Open:** further extractors (backtick refs, `tasks.md` paths, git co-change) and the in-memory graph | lint is green and useful on its own |
+| 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). Concepts for JSON-RPC method parameters and settings (§7.3: nothing derivable without OpenSpec coverage or a code graph); `cargo doc` broken-link check in CI. OpenSpec capabilities `rpc-parameters` and `settings`, all 66 scenarios linked. **Open:** a code-graph source for `consumed_by`; the six behaviours left unspecified (follow-up changes); further extractors (backtick refs, `tasks.md` paths, git co-change) and the in-memory graph | lint is green and useful on its own |
 | 3 | DB backend spike (E3) + MCP server (`rmcp`, stdio) with the tools from §5.1 | backend decision |
 | 4 | Agent A/B evaluation (E4) | go / shrink / stop |
 | 5 | Workflow integration: OpenSpec rules, `kg_propose_link`, reuse for other repos | — |

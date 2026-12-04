@@ -143,11 +143,13 @@ cargo run --bin bo-webservice -- --protocol lsp
 # or: BO_SERVICE_PROTOCOL=lsp
 ```
 
+### Configuration
+
 At startup a `blitzortung.conf` INI file is searched in `./blitzortung.conf`
 then `/etc/blitzortung.conf` (mirroring `blitzortung/config.py`); set
 `BO_CONFIG=/path/to/file` to point at an explicit file instead.  The file has
-these sections (all `[db]` keys except `connection_count` are required by the
-Python `Config`, and `[auth]` is required for the protected data feeds):
+these sections (every key has a built-in default; `[auth]` is needed for the
+protected data feeds):
 
 > **Note:** the tools read **only** the INI `blitzortung.conf`.  The legacy
 > YAML `config.yml`/`config.yaml` (with `blitzortung:` / `database:` keys, see
@@ -183,9 +185,11 @@ data feeds (`data.blitzortung.org`), mirroring `Config.get_username()` /
 The optional `[statsd]` section points at the local StatsD receiver (default
 `localhost:8125`, prefix `org.blitzortung.service`) as in the Python
 implementation.  The service uses the configured `prefix`; the importer CLIs
-(`bo-import`, `bo-import-websocket`, `bo-update`) default to
-`org.blitzortung.import` (matching the Python `StatsClient(...,
-prefix='org.blitzortung.import')`) unless `prefix` is set explicitly.
+(`bo-import`, `bo-import-websocket`, `bo-update`, and `bo-cluster --metrics`)
+use `org.blitzortung.import` (matching the Python `StatsClient(...,
+prefix='org.blitzortung.import')`) unless `prefix` is set to something other
+than the service default: an explicit `prefix = org.blitzortung.service` is
+replaced by the import prefix as well.
 
 Environment variables supplement/override the file (explicit env vars win):
 
@@ -193,6 +197,7 @@ Environment variables supplement/override the file (explicit env vars win):
 | --- | --- | --- |
 | `BO_CONFIG` | *(none)* | explicit INI path (bypasses the `.` / `/etc/` search) |
 | `BO_SERVICE_PORT` | `8080` | TCP listen port |
+| `BO_SERVICE_PROTOCOL` | `http` | wire protocol: `http` or `lsp` |
 | `BO_DB_HOST` | `localhost` | PostgreSQL host |
 | `BO_DB_PORT` | `5432` | PostgreSQL port |
 | `BO_DB_NAME` | `blitzortung` | database name |
@@ -279,14 +284,17 @@ file opened, no warnings) when no directory is set, even if
 4. otherwise: **disabled quiet** (no queue and no consumer thread are created).
 
 `<path>` is a **directory** that will contain the daily
-`servicelog_YYYY-MM-DD` files (matching the Python layout).  If the path looks
-like a file — it has an extension, e.g. `/var/log/blitzortung/servicelog.log` —
-its parent directory is used (documented behaviour).
+`servicelog_YYYY-MM-DD` files (matching the Python layout).  If a
+`--servicelog` path looks like a file — it has an extension, e.g.
+`/var/log/blitzortung/servicelog.log` — its parent directory is used.  This
+applies to the command-line option only; environment and config-file values
+are used as given.
 
 An **explicitly configured** directory must exist **and be writable** by the
 service user; existence alone is not enough (`/var/log/blitzortung` often exists
-but is not writable).  An unusable explicit directory — missing, not writable,
-or not a directory — disables the consumer with a **single** `WARN` at startup
+but is not writable).  An unusable explicit directory — missing (a regular file
+is reported as missing too) or not writable — disables the consumer with a
+**single** `WARN` at startup
 naming the path and the reason.  Explicit-but-unusable is **warn-and-disable**,
 not a startup failure, so a bad value never prevents the service from running.
 An empty env value disables it quietly.  When enabled the service logs

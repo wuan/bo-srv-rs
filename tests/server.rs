@@ -92,6 +92,7 @@ fn check_over_tcp_v2() {
     assert_eq!(v["result"]["count"], 1);
 }
 
+#[verifies("rpc-parameters/positional-parameters-follow-the-declared-order")]
 #[test]
 fn get_strikes_grid_over_tcp_with_headers() {
     let mut mock = MockExecutor::new();

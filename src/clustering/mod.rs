@@ -1,7 +1,7 @@
 //! Strike cluster detection, ported from the Python `blitzortung.clustering`
 //! package (last full version at commit `8ba0117`, "fixed tests", 2016).
 //!
-//! * [`pdist`] — all-pairs great-circle distances (`clustering/pdist.pyx`).
+//! * [`pdist`](mod@pdist) — all-pairs great-circle distances (`clustering/pdist.pyx`).
 //! * [`base::Clustering`] — the hierarchical single-linkage agglomeration, the
 //!   hull/buffer/simplify geometry pipeline (`clustering/base.py`) and the
 //!   merging of overlapping same-timestamp cluster areas.

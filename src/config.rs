@@ -97,9 +97,9 @@ pub struct Config {
     /// Usage-log directory (`[webservice] servicelog` /
     /// `BO_SERVICE_SERVICELOG`; `log_directory` / `BO_SERVICE_LOG_DIR` are
     /// accepted as aliases); `None` disables per-request usage logging.
-    /// The binary validates existence with
-    /// [`Config::service_log_directory`], which falls back to
-    /// `/var/log/blitzortung` when it exists.
+    /// The binary validates it with [`Config::service_log_directory`], which
+    /// returns it only if the directory exists and is writable; there is no
+    /// default directory.
     pub service_log_dir: Option<String>,
     /// GeoIP database for the usage-log consumer (`[webservice] geoip_db` /
     /// `BO_GEOIP_DB`; `BO_SERVICE_GEOIP_DB` is accepted as an alias); defaults
@@ -496,6 +496,7 @@ fn read_ini(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spec_link::verifies;
 
     fn ini_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("bo-config-test-{}-{tag}", std::process::id()));
@@ -503,6 +504,7 @@ mod tests {
         dir
     }
 
+    #[verifies("settings/database-defaults")]
     #[test]
     fn env_only_config() {
         let config = Config::from_env_with(|k| match k {
@@ -517,6 +519,7 @@ mod tests {
         assert_eq!(config.db_connection_count, 3);
     }
 
+    #[verifies("settings/bo-config-names-the-file")]
     #[test]
     fn ini_file_config() {
         let dir = ini_dir("ini");
@@ -546,6 +549,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/environment-variables-override-the-config-file")]
     #[test]
     fn protocol_defaults_to_http_and_reads_ini_and_env() {
         // Default.
@@ -582,6 +586,7 @@ mod tests {
         assert_eq!(Protocol::parse("bogus"), None);
     }
 
+    #[verifies("settings/environment-variables-override-the-config-file")]
     #[test]
     fn env_overrides_ini() {
         let dir = ini_dir("env-overrides");
@@ -601,6 +606,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/the-current-directory-is-searched-first")]
     #[test]
     fn searches_blitzortung_conf_in_current_dir_first() {
         let dir = ini_dir("search");
@@ -642,6 +648,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/service-defaults")]
     #[test]
     fn statsd_defaults_to_localhost_8125() {
         let config = Config::default();
@@ -672,6 +679,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/environment-variables-override-the-config-file")]
     #[test]
     fn env_overrides_statsd_section() {
         let dir = ini_dir("statsd-env");
@@ -691,6 +699,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/environment-variables-override-the-config-file")]
     #[test]
     fn env_overrides_auth_section() {
         let dir = ini_dir("auth-env");
@@ -709,6 +718,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/bo-config-names-the-file")]
     #[test]
     fn diagnostics_report_loaded_config_path() {
         let dir = ini_dir("diag-loaded");
@@ -733,6 +743,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies(
+        "settings/the-search-covers-the-current-directory-and-etc",
+        "settings/no-config-file-found",
+        "settings/database-defaults"
+    )]
     #[test]
     fn diagnostics_report_missing_config_file() {
         // No BO_CONFIG and (in this temp CWD) no blitzortung.conf.
@@ -763,9 +778,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[verifies("settings/an-explicit-config-file-is-missing")]
     #[test]
     fn diagnostics_flag_explicit_but_missing_config() {
-        let (_config, diagnostics) = Config::from_env_with_diagnostics(|k| {
+        let (config, diagnostics) = Config::from_env_with_diagnostics(|k| {
             if k == "BO_CONFIG" {
                 Some("/nonexistent/blitzortung.conf".into())
             } else {
@@ -774,6 +790,9 @@ mod tests {
         });
         assert!(diagnostics.is_missing());
         assert!(diagnostics.explicit_but_missing);
+        // An explicit but missing file falls back to the built-in defaults.
+        assert_eq!(config.db_host, "localhost");
+        assert_eq!(config.port, 8080);
     }
 
     #[test]
@@ -799,6 +818,10 @@ mod tests {
     /// `[webservice] servicelog` / `BO_SERVICE_SERVICELOG` (with the
     /// `log_directory` / `BO_SERVICE_LOG_DIR` aliases) drive the usage-log
     /// directory; env wins over the INI and an existing path is required.
+    #[verifies(
+        "settings/legacy-environment-variable-names-are-accepted",
+        "settings/an-empty-environment-value-disables-usage-logging"
+    )]
     #[test]
     fn service_log_directory_from_ini_and_env() {
         let dir = ini_dir("service-log");
@@ -890,6 +913,7 @@ mod tests {
     /// With nothing configured (no CLI/env/INI) the usage log is **off**: no
     /// implicit fallback to `/var/log/blitzortung`, even if that directory
     /// exists.
+    #[verifies("settings/no-configured-directory-disables-usage-logging")]
     #[test]
     fn service_log_directory_is_none_without_explicit_config() {
         let dir = ini_dir("service-log-unconfigured");
@@ -922,6 +946,10 @@ mod tests {
     /// A path that exists but cannot be used as a servicelog directory (a
     /// regular file, or a missing directory) is treated as **disabled**, not
     /// enabled: existence alone is not enough.
+    #[verifies(
+        "settings/a-configured-writable-directory-enables-usage-logging",
+        "settings/a-configured-directory-that-cannot-be-used-leaves-logging-off"
+    )]
     #[test]
     fn service_log_directory_requires_a_writable_directory() {
         // A regular file: exists, but not a usable directory.  Root cannot make
@@ -958,6 +986,7 @@ mod tests {
 
     /// `[webservice] geoip_db` / `BO_GEOIP_DB` (alias `BO_SERVICE_GEOIP_DB`)
     /// set the GeoIP database; the default is the Python tool's path.
+    #[verifies("settings/legacy-environment-variable-names-are-accepted")]
     #[test]
     fn service_geoip_db_from_ini_and_env() {
         assert_eq!(

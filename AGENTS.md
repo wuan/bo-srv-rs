@@ -38,13 +38,9 @@ fn merge_overlapping_is_transitive() { ... }
 Before changing a file, run `cargo run -q -p kg -- impact <path>`. When it
 names a concept (`kg/concepts/`), read that file first: it lists everything
 that changes with it (requirements, tests, code, docs, fixtures, past
-decisions) and the rules that go with it.
-
-Not yet modelled as concepts; change these together, nothing but review
-connects them:
-
-- **JSON-RPC method parameters**: names and defaults in `src/jsonrpc.rs`, the handler in `src/service.rs`, and `doc/jsonrpc_methods.md`.
-- **Settings**: `src/config.rs`, the clap options in `src/bin/`, and the precedence table in `README.md` (CLI > env > INI > default).
+decisions) and the rules that go with it. Concepts so far: the servicelog
+row, background vs. interactive queries, JSON-RPC method parameters, and
+settings.
 
 ## Testing
 
