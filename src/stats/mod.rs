@@ -29,7 +29,7 @@
 //! ## Layout
 //!
 //! * [`parse`] — the `servicelog_YYYY-MM-DD` line/file parser;
-//! * [`aggregate`] — the statistics types and the aggregation;
+//! * [`aggregate`](mod@aggregate) — the statistics types and the aggregation;
 //! * [`render`] — the text / JSON / static-HTML renderers;
 //! * [`day`] — day-file and "today (UTC)" helpers;
 //! * the rest of this module is the `bo-servicelog-stats` command-line tool
@@ -311,6 +311,7 @@ pub fn statistics_for_single_file(path: &Path, top: usize) -> std::io::Result<Da
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+    use spec_link::verifies;
 
     fn args(dir: PathBuf) -> ServicelogStatsArgs {
         ServicelogStatsArgs {
@@ -557,6 +558,7 @@ mod tool_tests {
 
     /// `--dir` falls back to the configured servicelog directory, then to the
     /// built-in default.
+    #[verifies("settings/the-log-directory-follows-dir-configuration-default")]
     #[test]
     fn dir_defaults_from_config_then_builtin() {
         let configured = Config {

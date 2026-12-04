@@ -1726,6 +1726,7 @@ mod tests {
     }
 
     #[verifies("client-user-agent/unknown-user-agents-stay-blocked")]
+    #[verifies("rpc-parameters/values-below-the-minimum-or-outside-the-set-are-blocked")]
     #[test]
     fn forbidden_rules_are_checked() {
         let mut forbidden = HashSet::new();
@@ -1868,6 +1869,7 @@ mod tests {
         ));
     }
 
+    #[verifies("rpc-parameters/numbers-integer-strings-and-booleans-are-converted")]
     #[test]
     fn to_int_coercion_matches_python() {
         assert_eq!(to_int(&json!(190)), Some(190));
@@ -1882,6 +1884,7 @@ mod tests {
         assert_eq!(to_int(&json!([1])), None);
     }
 
+    #[verifies("rpc-parameters/out-of-range-windows-are-clamped")]
     #[test]
     fn minute_constraints_enforce() {
         let constraints = TimeConstraint::new(DEFAULT_MINUTE_LENGTH, MAX_MINUTES_PER_DAY);
@@ -2563,6 +2566,7 @@ mod tests {
         assert_eq!(response.unwrap(), json!({}));
     }
 
+    #[verifies("rpc-parameters/the-global-grid-requires-at-least-25000")]
     #[tokio::test]
     async fn jsonrpc_get_global_strikes_grid_blocks_below_25000() {
         let service = Service::new(Arc::new(MockExecutor::new()));
@@ -2580,6 +2584,7 @@ mod tests {
         assert_eq!(response.unwrap(), json!({}));
     }
 
+    #[verifies("rpc-parameters/the-global-grid-serves-25000")]
     #[tokio::test]
     async fn jsonrpc_get_global_strikes_grid_serves_response() {
         let mut mock = MockExecutor::new();
@@ -2689,6 +2694,7 @@ mod tests {
         );
     }
 
+    #[verifies("rpc-parameters/a-non-integer-argument-yields-an-empty-result")]
     #[tokio::test]
     async fn jsonrpc_get_strikes_grid_invalid_params_yields_empty_object() {
         let service = Service::new(Arc::new(MockExecutor::new()));
@@ -2794,6 +2800,7 @@ mod tests {
         assert!(lines.contains(&"global_clusters.total:1|ms".to_string()));
     }
 
+    #[verifies("rpc-parameters/a-smaller-data-area-is-raised-to-5")]
     #[tokio::test]
     async fn jsonrpc_get_local_clusters_applies_local_area() {
         let mut mock = MockExecutor::new();
@@ -2964,6 +2971,7 @@ mod tests {
         assert!(req.blocked_reason.is_some());
     }
 
+    #[verifies("rpc-parameters/a-non-integer-argument-yields-an-empty-result")]
     #[tokio::test]
     async fn jsonrpc_get_clusters_invalid_params_yield_empty_object() {
         let service = Service::new(Arc::new(MockExecutor::new()));

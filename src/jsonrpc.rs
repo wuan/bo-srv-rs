@@ -565,6 +565,7 @@ mod tests {
     use super::*;
     use crate::executor::{Row, Value as ExecValue};
     use crate::mock::MockExecutor;
+    use spec_link::verifies;
 
     fn service() -> Service<crate::metrics::NoopMetrics> {
         Service::new(std::sync::Arc::new(MockExecutor::new()))
@@ -799,6 +800,7 @@ mod tests {
         assert_eq!(v["id"], 1);
     }
 
+    #[verifies("rpc-parameters/a-missing-positional-required-parameter-is-named")]
     #[test]
     fn missing_required_param_is_a_fault() {
         let service = service();
@@ -817,20 +819,20 @@ mod tests {
         );
     }
 
+    #[verifies("rpc-parameters/params-of-the-wrong-type-are-invalid")]
     #[test]
     fn params_of_wrong_type_is_invalid_params() {
         let service = service();
         // The Fault is raised before id/version selection in txjsonrpc, so
         // the response is a bare pre-1.0 fault dict even for a v2 request.
-        let body = process(
-            &service,
-            &mut Request::default(),
-            r#"{"jsonrpc":"2.0","id":2,"method":"check","params":42}"#,
-        )
-        .expect_response();
-        let v = parse(&body);
-        assert_eq!(v["faultCode"], INVALID_PARAMS);
-        assert!(v.get("id").is_none());
+        for params in ["42", r#""x""#, "true"] {
+            let request =
+                format!(r#"{{"jsonrpc":"2.0","id":2,"method":"check","params":{params}}}"#);
+            let body = process(&service, &mut Request::default(), &request).expect_response();
+            let v = parse(&body);
+            assert_eq!(v["faultCode"], INVALID_PARAMS, "params {params}");
+            assert!(v.get("id").is_none(), "params {params}");
+        }
     }
 
     #[test]
@@ -1058,6 +1060,7 @@ mod tests {
         assert_eq!(v["result"], json!({}));
     }
 
+    #[verifies("rpc-parameters/a-missing-named-required-parameter-is-named")]
     #[test]
     fn named_params_missing_required_is_a_fault() {
         let service = service();
@@ -1176,6 +1179,120 @@ mod tests {
 
     // -- cluster methods ----------------------------------------------------
 
+    /// Named parameters reach the handler: `dt` is `minute_length` in
+    /// seconds, so 10 minutes must come back as 600.  (Above 10 minutes the
+    /// service also runs the histogram query, which this mock does not
+    /// answer.)
+    #[verifies("rpc-parameters/named-parameters-are-mapped-by-name")]
+    #[test]
+    fn named_params_reach_the_handler() {
+        let service = service_with_grid_row();
+        let result = process(
+            &service,
+            &mut allowed_request(),
+            r#"{"jsonrpc":"2.0","id":9,"method":"get_strikes_grid","params":{"minute_length":10,"region":1}}"#,
+        );
+        assert_eq!(result.meta.outcome, Some(Outcome::Success));
+        let v = parse(&result.expect_response());
+        assert_eq!(v["result"]["dt"], json!(600), "got {v}");
+    }
+
+    /// Positional values beyond the method's parameter list are ignored.
+    #[verifies("rpc-parameters/extra-positional-values-are-ignored")]
+    #[test]
+    fn extra_positional_values_are_ignored() {
+        let service = service_with_grid_row();
+        let result = process(
+            &service,
+            &mut allowed_request(),
+            r#"{"jsonrpc":"2.0","id":9,"method":"get_strikes_grid","params":[10,10000,0,1,0,99,"extra"]}"#,
+        );
+        assert_eq!(result.meta.outcome, Some(Outcome::Success));
+        let v = parse(&result.expect_response());
+        assert_eq!(v["result"]["dt"], json!(600), "got {v}");
+    }
+
+    /// The positional order and defaults of the strike and grid methods are
+    /// part of the wire format (clients send positional arrays).
+    #[verifies(
+        "rpc-parameters/strike-and-grid-methods-keep-their-parameter-order-and-defaults",
+        "rpc-parameters/global-and-local-grid-methods-keep-their-parameter-order-and-defaults"
+    )]
+    #[test]
+    fn grid_method_specs_and_defaults() {
+        assert_eq!(
+            method_spec("get_strikes"),
+            Some(&[("minute_length", true), ("id_or_offset", false)][..])
+        );
+        assert_eq!(method_defaults("get_strikes"), vec![Value::Null, json!(0)]);
+        for method in [
+            "get_strikes_grid",
+            "get_strikes_raster",
+            "get_strokes_raster",
+        ] {
+            assert_eq!(
+                method_spec(method),
+                Some(
+                    &[
+                        ("minute_length", true),
+                        ("grid_base_length", false),
+                        ("minute_offset", false),
+                        ("region", false),
+                        ("count_threshold", false),
+                    ][..]
+                ),
+                "{method}"
+            );
+            assert_eq!(
+                method_defaults(method),
+                vec![Value::Null, json!(10_000), json!(0), json!(1), json!(0)],
+                "{method}"
+            );
+        }
+        assert_eq!(
+            method_spec("get_global_strikes_grid"),
+            Some(
+                &[
+                    ("minute_length", true),
+                    ("grid_base_length", false),
+                    ("minute_offset", false),
+                    ("count_threshold", false),
+                ][..]
+            )
+        );
+        assert_eq!(
+            method_defaults("get_global_strikes_grid"),
+            vec![Value::Null, json!(10_000), json!(0), json!(0)]
+        );
+        assert_eq!(
+            method_spec("get_local_strikes_grid"),
+            Some(
+                &[
+                    ("x", true),
+                    ("y", true),
+                    ("grid_base_length", false),
+                    ("minute_length", false),
+                    ("minute_offset", false),
+                    ("count_threshold", false),
+                    ("data_area", false),
+                ][..]
+            )
+        );
+        assert_eq!(
+            method_defaults("get_local_strikes_grid"),
+            vec![
+                Value::Null,
+                Value::Null,
+                json!(10_000),
+                json!(60),
+                json!(0),
+                json!(0),
+                json!(5),
+            ]
+        );
+    }
+
+    #[verifies("rpc-parameters/cluster-methods-keep-their-parameter-order-and-defaults")]
     #[test]
     fn cluster_method_specs_and_defaults() {
         assert_eq!(
@@ -1238,6 +1355,7 @@ mod tests {
         );
     }
 
+    #[verifies("rpc-parameters/the-first-missing-required-parameter-is-reported")]
     #[test]
     fn local_clusters_requires_x_and_y() {
         let service = service();
@@ -1258,9 +1376,11 @@ mod tests {
 
     #[test]
     fn clusters_coerce_string_and_float_arguments() {
-        // `minute_length` as a float string truncates; local `data_area`
-        // clamps to 5. The request is blocked before the DB (no user agent),
-        // so the successful path is checked via the service tests.
+        // Float strings such as "60.9" are not integer strings, so the
+        // coercion fails and the result is `{}`, not a fault.  The request
+        // has no user agent either, so this only shows that such arguments
+        // do not fault; truncation of float *numbers* and the `data_area`
+        // clamp are checked in the service tests.
         let service = service();
         let v = parse(
             &process(

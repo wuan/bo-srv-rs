@@ -31,8 +31,9 @@ use blitzortung_srv::{http, postgres::PostgresExecutor, service::Service, transp
 ///
 /// Uses [`StatsDMetrics`] against the configured local StatsD receiver
 /// (default `localhost:8125`, `org.blitzortung.service` prefix).  When the
-/// socket cannot be set up the service falls back to [`NoopMetrics`] so a
-/// missing metrics daemon can never prevent startup.
+/// socket cannot be set up the service falls back to
+/// [`NoopMetrics`](blitzortung_srv::metrics::NoopMetrics) so a missing metrics
+/// daemon can never prevent startup.
 fn build_metrics(config: &Config) -> std::sync::Arc<dyn Metrics> {
     let (host, port) = config.statsd_address();
     match StatsDMetrics::with_address_and_prefix(host, port, config.statsd_prefix.clone()) {
@@ -122,9 +123,11 @@ enum ServicelogResolution {
 /// The configured value is expected to be a **directory** that will hold
 /// `servicelog_YYYY-MM-DD` (the Python layout).  A CLI path that looks like a
 /// file (it has an extension) is treated as the log file name: its parent
-/// directory is used and the file name is ignored, so a value such as
-/// `/var/log/blitzortung/servicelog_2023-11-14` still lands in
-/// `/var/log/blitzortung`.  An unusable (missing or non-writable) directory
+/// directory is used and the file name is ignored, so
+/// `/var/log/blitzortung/servicelog.log` lands in `/var/log/blitzortung`.  A
+/// path without an extension (e.g. `/var/log/blitzortung/servicelog_2023-11-14`)
+/// is used as given.  Environment and config-file values are never reduced.
+/// An unusable (missing or non-writable) directory
 /// disables the consumer and is reported once at startup.
 fn resolve_servicelog(cli: Option<&std::path::Path>, config: &Config) -> ServicelogResolution {
     let explicit = cli.is_some() || config.service_log_dir.is_some();
@@ -328,7 +331,9 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spec_link::verifies;
 
+    #[verifies("settings/a-command-line-option-overrides-the-configuration")]
     #[test]
     fn cli_port_overrides_config() {
         let config = Config {
@@ -338,6 +343,7 @@ mod tests {
         assert_eq!(effective_port(Some(9999), &config), 9999);
     }
 
+    #[verifies("settings/a-command-line-option-overrides-the-configuration")]
     #[test]
     fn absent_cli_port_falls_back_to_config() {
         let config = Config {
@@ -347,6 +353,7 @@ mod tests {
         assert_eq!(effective_port(None, &config), 8300);
     }
 
+    #[verifies("settings/service-defaults")]
     #[test]
     fn default_config_port_is_used_when_nothing_set() {
         let config = Config::default();
@@ -363,12 +370,14 @@ mod tests {
         assert_eq!(args.port, None);
     }
 
+    #[verifies("settings/service-defaults")]
     #[test]
     fn protocol_defaults_to_http() {
         let config = Config::default();
         assert_eq!(effective_protocol(None, &config).unwrap(), Protocol::Http);
     }
 
+    #[verifies("settings/a-command-line-protocol-overrides-the-configuration-and-is-validated")]
     #[test]
     fn cli_protocol_overrides_config() {
         let config = Config {
@@ -431,6 +440,11 @@ mod tests {
 
     /// `--servicelog` (CLI) wins over config; absent CLI falls back to config;
     /// disabled when neither is set; an unusable path is reported.
+    #[verifies(
+        "settings/no-configured-directory-disables-usage-logging",
+        "settings/a-configured-writable-directory-enables-usage-logging",
+        "settings/a-configured-directory-that-cannot-be-used-leaves-logging-off"
+    )]
     #[test]
     fn resolve_servicelog_precedence_and_usability() {
         // With nothing configured there is no implicit default: disabled, even if
@@ -501,6 +515,7 @@ mod tests {
 
     /// The default fallback that exists but is not writable is `Unusable`
     /// (disabled), never enabled.
+    #[verifies("settings/a-configured-directory-that-cannot-be-used-leaves-logging-off")]
     #[test]
     fn unwritable_directory_is_unusable() {
         // Root can write anywhere, so a permission-based test is unreliable;
@@ -529,6 +544,7 @@ mod tests {
 
     /// A CLI path that looks like a file (it has an extension) is treated as the
     /// log file name: its parent directory is used.
+    #[verifies("settings/a-file-like-servicelog-path-uses-its-directory")]
     #[test]
     fn servicelog_directory_strips_file_like_paths() {
         assert_eq!(
@@ -551,6 +567,7 @@ mod tests {
 
     /// `--geoip-db` (CLI) wins over config; absent CLI falls back to the
     /// configured value and then to the built-in default.
+    #[verifies("settings/the-geoip-database-follows-the-precedence")]
     #[test]
     fn effective_geoip_db_precedence() {
         // Default.
