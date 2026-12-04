@@ -16,6 +16,15 @@ Constraints given up front:
 - The graph lives in an **embedded** graph database (no server process to operate).
 - Agents access it **locally**, probably via an **MCP server**.
 
+> **Decision (2026-12-01): bo-python is history, not a reference.** The
+> project was built from [bo-python](https://github.com/wuan/bo-python), which
+> stays archived while this project gets new features. The graph therefore has
+> no Python-origin nodes: the `py:` reference kind, the `ported_from` field and
+> `kg lint --python` were removed again in Phase 2, and "which Python modules
+> are not ported?" is no longer a target question. Python citations in code
+> comments stay as history. Python-related findings in §1 and §7 are kept as
+> the record of what was analysed at the time.
+
 ---
 
 ## 1. Problem: what do agents actually struggle with here?
@@ -45,13 +54,13 @@ links machine-checked.
 Planning:
 
 1. *Impact:* "I want to change the servicelog row format. Which code, tests, docs, binaries and requirements are affected?"
-2. *Context:* "Give me everything relevant to strike clustering: requirements, decisions taken, Python origin, modules, tests."
+2. *Context:* "Give me everything relevant to strike clustering: requirements, decisions taken, modules, tests."
 3. *Precedent:* "Has a similar change been made before, and what was decided and why?"
 
 Development:
 
 4. *Traceability:* "Which tests verify scenario *Touching areas do not merge*?" and conversely "Which requirement does this test protect?"
-5. *Gaps:* "Which requirements or scenarios have no test? Which Python modules have no Rust counterpart?"
+5. *Gaps:* "Which requirements or scenarios have no test?" (The original second half, "which Python modules have no Rust counterpart?", was dropped with the decision above.)
 6. *Consistency:* "Which spec or doc references an identifier that no longer exists?"
 
 If the graph cannot answer these better than an agent with `grep` alone, it
@@ -109,7 +118,6 @@ reference kind and link field, is in `kg/README.md`.
 | `File` | `file:src/map/svg.rs` | L3 | repository-relative path; for links that are about a whole file (e.g. test fixtures) |
 | `Test` | `test:clustering::base::tests::merge_overlapping_is_transitive` | L3 | unit and integration tests |
 | `Doc` / `DocSection` | `doc:doc/jsonrpc_methods.md#get_local_clusters` | L2 | file plus GitHub heading anchor |
-| `PyModule` / `PyItem` | `py:blitzortung/service/base.py:Blitzortung.current_data` | L3 | the Python origin in [bo-python](https://github.com/wuan/bo-python), resolved against a checkout |
 | `Commit` | `git:a418f56` | L4 | optional, maybe only aggregated as co-change edges |
 
 ### 3.3 Draft schema (edge types)
@@ -123,8 +131,6 @@ reference kind and link field, is in `kg/README.md`.
 | `MENTIONS` | Requirement/Scenario/DocSection → Concept/RpcMethod/DbObject/Item | backtick identifiers (extracted, fuzzy) |
 | `IMPLEMENTS` | Module/Item → Requirement/RpcMethod | authored or inferred |
 | `VERIFIES` | Test → Scenario/Requirement | **the missing link today**, see §4.3 |
-| `PORTED_FROM` | Module/Item → PyModule/PyItem | source comments (extracted) + authored |
-| `DEVIATES_FROM` | Item → PyItem (with reason) | authored. Valuable for a port project. |
 | `CONFIGURES` | Setting → Binary/Module | `config.rs` / clap / README table |
 | `READS` / `WRITES` | Item/Binary → DbObject | SQL strings in code (extracted) |
 | `CALLS`, `CONTAINS`, `DEFINED_IN` | code structure | extracted (rust-analyzer/SCIP or `syn`) |
@@ -138,7 +144,7 @@ reference kind and link field, is in `kg/README.md`.
 | `CO_CHANGES_WITH` | Module ↔ Module (weight) | git history |
 
 Every edge carries **provenance**: `source_file`, `line`, `extractor`
-(`openspec`, `backtick`, `comment-py`, `authored`, …) and `confidence`
+(`openspec`, `backtick`, `authored`, …) and `confidence`
 (`exact` | `inferred`). Agents must be able to tell a checked fact from a
 heuristic guess.
 
@@ -171,7 +177,6 @@ heuristic guess.
   kg/
     README.md                     # format reference
     concepts/servicelog-row.md    # one file per concept (E1)
-    python.yaml                   # planned: Rust module -> bo-python module, deviations (Q5, §7.2)
     settings.yaml                 # planned: tabular data stays tabular
   ```
 
@@ -180,7 +185,7 @@ heuristic guess.
   (`produced_by:`, `documented_in:`, …), each a list of prefixed references.
   Decisions are not authored files (see §3.2).
 
-- **Tabular facts** (settings, the Python→Rust module map) may use a single YAML file per table instead of one file per row. This is to be decided per type.
+- **Tabular facts** (e.g. settings) may use a single YAML file per table instead of one file per row. This is to be decided per type.
 
 ### 4.3 The `VERIFIES` link (test ↔ scenario)
 
@@ -306,7 +311,7 @@ Components:
 | `kg_context(id, depth=2)` | curated neighbourhood for planning (requirements, decisions, code, tests, docs) | Q2, Q3 |
 | `kg_impact(id \| path)` | reverse traversal: what depends on / co-changes with this | Q1 |
 | `kg_trace(id)` | requirement ↔ scenario ↔ test ↔ code chain | Q4 |
-| `kg_gaps(kind)` | untested scenarios, unported Python modules, dangling refs | Q5, Q6 |
+| `kg_gaps(kind)` | untested scenarios, dangling refs | Q5, Q6 |
 | `kg_query(q)` | raw query in the DB's language (read-only) | exploration |
 | `kg_propose_link(from, rel, to, why)` | returns the *text edit* to make (front matter or `#[verifies]` attribute); does not write the DB | principle 6 |
 
@@ -458,6 +463,8 @@ which fails in both directions:
 
 Answering Q5 therefore needs an explicit, checkable `ported_from` per Rust
 module, linted against a bo-python checkout like the `py:` references here.
+(Superseded: bo-python is no longer followed, see the decision at the top, so
+this half of Q5 was dropped and the `py:` references were removed.)
 
 **Q6 (consistency): partial.** Broken references in `kg/` are detectable (the
 resolver). Stale prose is not, in general: the wrong "which methods are
@@ -488,7 +495,7 @@ prose) and the rest derived.
 **Schema findings** (folded into §3 and §4.2):
 
 1. **IDs:** use the implemented `spec-model` scheme, `spec:<capability>/<slug>` (identical to the `#[verifies]` ID), instead of the draft `req:`/`scn:` three-level IDs in §3.2.
-2. **Decisions need no `kg/` files.** The bold-lead paragraphs under `## Decisions` in `design.md` are addressable as `dec:<change>/<slug>` and extractable. The `Non-Goals` items marked "decided:" are decisions too, which a bold-lead extractor would miss.
+2. **Decisions need no `kg/` files.** The bold-lead paragraphs under `## Decisions` in `design.md` are addressable as `dec:<change>/<slug>` and extractable. The `Non-Goals` items marked "decided:" are decisions too, which a bold-lead extractor would miss. (Phase 2 found a third form: `###` headings under `## Decisions`, used by `allow-ios-user-agent`.)
 3. **New edge types** used here but missing in §3.3: `documented_in`, `fixtures_in`, `defined_by`, and a concept → capability mapping (to derive `specified_by`).
 4. **Concepts expose spec gaps.** The full row format is specified only in the README table, and the background/interactive rule only in code. Both are candidates for OpenSpec requirements, which the concepts would then link to.
 5. **Concepts carry what no graph holds:** "writer and parser change in the same commit", "compatibility is a per-change decision", "count logical fields, not tabs". That prose is the most valuable part for an agent and has no derivable equivalent.
@@ -510,11 +517,11 @@ at first.
 Design:
 
 - **Granularity of code nodes:** file/module level only, or items? Item-level makes `VERIFIES` and `IMPLEMENTS` precise but grows the graph and the extraction effort.
-- **Python origin:** answered. The reference implementation is [bo-python](https://github.com/wuan/bo-python) (public, `main`), so `PyModule`/`PyItem` nodes can be extracted from a checkout rather than authored. Open: how `kg` gets that checkout (a path setting, or a pinned clone in CI).
+- **Python origin:** settled by the decision at the top: bo-python is archived history, so the graph has no Python nodes.
 - **Concept nodes** are the hubs that make impact queries work, and they are authored. Who keeps them current? Options: an OpenSpec `tasks.md` rule ("update affected `kg/` concepts"), a check in `kg lint` that flags concepts whose linked code changed in a PR without touching the concept file.
 - **ID stability** for spec headings (§3.4).
 - **OpenSpec integration:** add rules to `openspec/config.yaml` (e.g. proposals must name affected concepts; tasks must name the `#[verifies]` test for each new scenario)?
-- **Scope of reuse:** bo-srv-rs only, or a generic tool for several repos (e.g. the Python `blitzortung` project too)? This affects the extractor choice (`syn` vs. tree-sitter) and where the tool lives.
+- **Scope of reuse:** bo-srv-rs only, or a generic tool for several repos? This affects the extractor choice (`syn` vs. tree-sitter) and where the tool lives.
 
 Risks:
 
@@ -536,8 +543,8 @@ E4 should compare against it, not against nothing.
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
 | 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Done:** E0 (§7.1): the code layer is covered off the shelf, the intent layer is not | — |
-| 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3, Q5 and Q6 are partial and need Phase 2 work (git extractor, `kg/python.yaml` linted against bo-python, `cargo doc` broken-link check). ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
-| 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Open:** further extractors (backtick refs, Python origin, `tasks.md` paths) and the in-memory graph | lint is green and useful on its own |
+| 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3 and Q6 are partial and need Phase 2 work (git extractor, `cargo doc` broken-link check); Q5 is answered by `kg lint` now that its Python half is dropped. ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
+| 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). **Open:** further extractors (backtick refs, `tasks.md` paths, git co-change) and the in-memory graph | lint is green and useful on its own |
 | 3 | DB backend spike (E3) + MCP server (`rmcp`, stdio) with the tools from §5.1 | backend decision |
 | 4 | Agent A/B evaluation (E4) | go / shrink / stop |
 | 5 | Workflow integration: OpenSpec rules, `kg_propose_link`, reuse for other repos | — |
