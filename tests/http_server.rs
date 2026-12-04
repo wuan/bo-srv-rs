@@ -11,6 +11,7 @@ use blitzortung_srv::executor::QueryExecutor;
 use blitzortung_srv::http;
 use blitzortung_srv::mock::MockExecutor;
 use blitzortung_srv::service::Service;
+use spec_link::verifies;
 
 fn run_server(eq: impl QueryExecutor + 'static) -> u16 {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -135,6 +136,7 @@ fn post_returns_valid_http_200_json() {
     assert_eq!(v["id"], 1);
 }
 
+#[verifies("client-user-agent/unknown-user-agents-stay-blocked")]
 #[test]
 fn missing_user_agent_is_blocked_but_still_http_200() {
     let port = run_server(MockExecutor::new());
@@ -154,6 +156,10 @@ fn missing_user_agent_is_blocked_but_still_http_200() {
 /// A versioned iOS client is served a real grid result, while bare `bo-ios`
 /// (no version suffix) stays blocked.  `large_response_executor` answers the
 /// grid query so "served" is distinguishable from the blocked `{}`.
+#[verifies(
+    "client-user-agent/versioned-ios-user-agent-is-allowed",
+    "client-user-agent/bare-ios-user-agent-is-blocked"
+)]
 #[test]
 fn versioned_ios_client_is_served_but_bare_ios_is_blocked() {
     let port = run_server(large_response_executor());
@@ -440,6 +446,7 @@ fn gzip_is_applied_for_large_responses_when_requested() {
     assert!(v["result"].get("r").is_some(), "unexpected body: {decoded}");
 }
 
+#[verifies("client-user-agent/old-android-client-is-downgraded")]
 #[test]
 fn old_android_clients_never_receive_gzip() {
     let port = run_server(large_response_executor());
@@ -448,6 +455,54 @@ fn old_android_clients_never_receive_gzip() {
     let response = post_raw(port, headers, LARGE_GRID_BODY);
     assert_eq!(response.header("content-encoding"), None);
     assert!(response.body.len() > blitzortung_srv::http::COMPRESSION_THRESHOLD);
+}
+
+/// The gzip downgrade is Android-only: `bo-ios-177` falls in the downgraded
+/// Android version range, yet keeps `Accept-Encoding` and receives gzip.
+#[verifies("client-user-agent/ios-client-keeps-its-accept-encoding")]
+#[test]
+fn ios_clients_in_the_android_downgrade_range_receive_gzip() {
+    let port = run_server(large_response_executor());
+    let headers = "User-Agent: bo-ios-177\r\nContent-Type: text/json\r\nAccept-Encoding: gzip\r\n";
+    let response = post_raw(port, headers, LARGE_GRID_BODY);
+    assert_eq!(response.status_line, "HTTP/1.1 200 OK");
+    assert_eq!(response.header("content-encoding"), Some("gzip"));
+
+    let mut decoder = flate2::read::GzDecoder::new(response.body.as_slice());
+    let mut decoded = String::new();
+    std::io::Read::read_to_string(&mut decoder, &mut decoded).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&decoded).unwrap();
+    assert!(v["result"].get("r").is_some(), "unexpected body: {decoded}");
+}
+
+/// Malformed iOS user agents are blocked end to end, while a versioned one on
+/// the same server is served (so the `{}` is the block, not a missing answer).
+#[verifies("client-user-agent/malformed-ios-user-agents-stay-blocked")]
+#[test]
+fn malformed_ios_user_agents_are_blocked() {
+    let port = run_server(large_response_executor());
+    let result_for = |user_agent: &str| {
+        let headers = format!(
+            "User-Agent: {user_agent}\r\nContent-Type: text/json\r\nAccept-Encoding: identity\r\n"
+        );
+        let response = post_raw(port, &headers, LARGE_GRID_BODY);
+        assert_eq!(response.status_line, "HTTP/1.1 200 OK", "{user_agent}");
+        let body = String::from_utf8(response.body).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        v["result"].clone()
+    };
+
+    assert!(
+        result_for("bo-ios-42").get("r").is_some(),
+        "control request"
+    );
+    for user_agent in ["bo-ios-abc", "bo-ios-", "bo-ios-0"] {
+        // Not `assert_eq!`: a served result is a whole grid, too noisy to print.
+        assert!(
+            result_for(user_agent) == serde_json::json!({}),
+            "{user_agent} was served instead of blocked"
+        );
+    }
 }
 
 #[test]

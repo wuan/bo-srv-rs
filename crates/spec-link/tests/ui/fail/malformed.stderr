@@ -1,0 +1,5 @@
+error: malformed spec id `two-things-become-one`: expected `<capability>/<requirement-or-scenario-slug>`
+ --> tests/ui/fail/malformed.rs:3:12
+  |
+3 | #[verifies("two-things-become-one")]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,66 @@
+# AGENTS.md
+
+Rust JSON-RPC service and CLI tools for blitzortung.org data. Build, run,
+configuration and wire formats are documented in `README.md` and `doc/`.
+
+## Python origin
+
+The project started as a port of
+[bo-python](https://github.com/wuan/bo-python), which is archived and no
+longer followed: the OpenSpec specs define behaviour, not the Python code.
+Comments citing a Python module (`blitzortung/service/base.py`, …) record
+where a behaviour came from; keep them as history, and change that behaviour
+like any other, through an OpenSpec change. Wire compatibility with existing
+clients still matters; it is specified in OpenSpec and `doc/`, not in Python.
+
+## Behaviour changes go through OpenSpec
+
+Specs live in `openspec/specs/<capability>/spec.md`; a change is proposed in
+`openspec/changes/<name>/` (proposal, design, delta specs, tasks), implemented
+task by task, then archived. Task rules are in `openspec/config.yaml`.
+
+## Every scenario has a linked test
+
+Tests name the OpenSpec scenarios they verify:
+
+```rust
+#[verifies("strike-clustering/transitive-overlap-merges-into-one-cluster")]
+#[test]
+fn merge_overlapping_is_transitive() { ... }
+```
+
+- ID = `<capability>/<slug>`; the slug is the `#### Scenario:` heading lowercased, with each run of non-alphanumeric characters replaced by `-`. Scenarios of active changes are linkable before archive.
+- A wrong ID fails compilation with a suggestion; rewording a heading therefore breaks its tests until they are relinked.
+- `cargo run -p kg -- lint --deny-warnings` (run in CI) fails when a scenario has no linked test, and also checks links in code the default build skips (`db-integration`).
+
+## Coupled files
+
+Before changing a file, run `cargo run -q -p kg -- impact <path>`. When it
+names a concept (`kg/concepts/`), read that file first: it lists everything
+that changes with it (requirements, tests, code, docs, fixtures, past
+decisions) and the rules that go with it.
+
+Not yet modelled as concepts; change these together, nothing but review
+connects them:
+
+- **JSON-RPC method parameters**: names and defaults in `src/jsonrpc.rs`, the handler in `src/service.rs`, and `doc/jsonrpc_methods.md`.
+- **Settings**: `src/config.rs`, the clap options in `src/bin/`, and the precedence table in `README.md` (CLI > env > INI > default).
+
+## Testing
+
+- `cargo test` covers the main crate; `cargo test --workspace` adds the tooling crates in `crates/`.
+- The PostGIS suite needs Docker: `cargo test --features db-integration --test postgres_integration`.
+- Coverage counts only `src/` outside `src/bin/`, so put testable logic in the library and keep binaries thin.
+
+## Formatting and commits
+
+- Several existing files are not rustfmt-clean, so format only the files you change (`rustfmt --edition 2021 <file>`) to keep diffs focused.
+- Commit messages use Conventional Commits with a scope, e.g. `feat(servicelog): add query_type column`.
+
+## Tooling crates
+
+`crates/spec-model`, `crates/spec-link` (`#[verifies]`) and `crates/kg`
+(`kg lint`) are dev-only and never part of the release binaries. `kg lint`
+also resolves every reference in `kg/concepts/` (format: `kg/README.md`).
+Their design and the knowledge-graph roadmap are in
+`doc/planning/knowledge-graph.md`; read it before extending them.

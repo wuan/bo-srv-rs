@@ -158,8 +158,20 @@ jobs:
           cargo llvm-cov --features db-integration \
             --cobertura --output-path cobertura.xml
 
+      # The spec tooling crates (`crates/spec-model`, `crates/spec-link`,
+      # `crates/kg`) are outside `sonar.sources`, so they are tested here
+      # instead of in the coverage run.  The `#[verifies]` links themselves are
+      # checked whenever the main crate's tests compile.
+      - name: Test spec tooling crates
+        run: cargo test -p spec-model -p spec-link -p kg
+
+      # Every OpenSpec scenario must be linked from a test, and links in code
+      # the build does not compile (feature-gated suites) must resolve too.
+      - name: Lint spec links
+        run: cargo run -p kg -- lint --deny-warnings
+
       - name: Run Clippy
-        run: cargo clippy --message-format=json &> clippy.json
+        run: cargo clippy --workspace --message-format=json &> clippy.json
 
       - name: Update Sonar
         uses: sonarsource/sonarqube-scan-action@v8

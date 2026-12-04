@@ -11,6 +11,7 @@ use blitzortung_srv::executor::{QueryExecutor, Row, Value};
 use blitzortung_srv::mock::MockExecutor;
 use blitzortung_srv::service::Service;
 use blitzortung_srv::transport;
+use spec_link::verifies;
 
 fn run_server(eq: impl QueryExecutor + 'static) -> u16 {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -137,6 +138,7 @@ fn get_strikes_grid_over_tcp_with_headers() {
     assert_eq!(obj["dt"].as_i64(), Some(1800));
 }
 
+#[verifies("client-user-agent/unknown-user-agents-stay-blocked")]
 #[test]
 fn data_request_without_headers_is_blocked() {
     let mock = MockExecutor::new();

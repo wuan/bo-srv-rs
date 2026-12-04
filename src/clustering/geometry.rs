@@ -222,6 +222,7 @@ fn polygon_area_deg2(polygon: &Polygon<f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spec_link::verifies;
 
     #[test]
     fn convex_hull_of_reference_triangle() {
@@ -333,6 +334,7 @@ mod tests {
         ));
     }
 
+    #[verifies("strike-clustering/touching-areas-do-not-merge")]
     #[test]
     fn rings_do_not_overlap_when_only_touching() {
         // The two squares share the edge x = 1 but no interior area.

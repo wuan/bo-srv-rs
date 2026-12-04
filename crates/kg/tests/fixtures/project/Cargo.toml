@@ -1,0 +1,10 @@
+# Fixture for kg's resolver tests; not a workspace member.
+[package]
+name = "fixture"
+
+[[bin]]
+name = "demo-tool"
+path = "src/bin/demo-tool.rs"
+
+[dependencies]
+name = "not-a-binary"

@@ -1,7 +1,8 @@
 //! In-process per-request usage logging.
 //!
-//! Every successful `get_strikes_grid` / `get_global_strikes_grid` /
-//! `get_local_strikes_grid` request is pushed onto a bounded queue.  A dedicated
+//! Every successful grid request (`get_strikes_grid` / `get_global_strikes_grid`
+//! / `get_local_strikes_grid`) and cluster request (`get_global_clusters` /
+//! `get_local_clusters`) is pushed onto a bounded queue.  A dedicated
 //! **background OS thread** consumes the queue, enriches each entry (GeoIP
 //! country/city, client platform/version) and appends one tab-separated row per
 //! request to `{log_dir}/servicelog_{YYYY-MM-DD}`.
@@ -28,10 +29,10 @@
 //!
 //! ## Shutdown
 //!
-//! Dropping the [`ServiceLogHandle`] closes the channel; the consumer drains the
-//! remaining entries, flushes the file and exits.  [`ServiceLogHandle::shutdown`]
-//! does this deterministically and joins the thread.  The `bo-webservice` binary
-//! drives it on `SIGINT`/`SIGTERM` (see its `main`).
+//! Dropping the last [`UsageLogSender`] closes the queue; the consumer drains the
+//! remaining entries, flushes the file and exits.  [`UsageLogConsumer::shutdown`]
+//! waits for that and joins the thread.  The `bo-webservice` binary drives it on
+//! `SIGINT`/`SIGTERM` (see its `main`).
 //!
 //! ## Enabling
 //!
@@ -843,6 +844,7 @@ pub fn entry_day(now_us: i64) -> String {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use spec_link::verifies;
 
     fn entry(region: i64, local: Option<LocalGridLog>) -> ServiceLogEntry {
         ServiceLogEntry {
@@ -899,6 +901,12 @@ mod tests {
         assert_eq!(format_timestamp(-1), "23:59:59.999");
     }
 
+    #[verifies(
+        "client-user-agent/android-client-is-logged-as-a-with-its-version",
+        "client-user-agent/versioned-ios-client-is-logged-as-i-with-its-version",
+        "client-user-agent/bare-ios-client-is-logged-as-unknown",
+        "client-user-agent/unknown-client-is-logged-as-unknown"
+    )]
     #[test]
     fn user_agent_version_parsing() {
         assert_eq!(user_agent_version(Some("bo-android-190")), Some(190));
@@ -1032,6 +1040,7 @@ mod tests {
     }
 
     /// A non-Android (or absent) user agent yields platform `-`.
+    #[verifies("client-user-agent/unknown-client-is-logged-as-unknown")]
     #[test]
     fn non_android_platform_is_dash() {
         let mut e = entry(0, None);
@@ -1092,6 +1101,7 @@ mod tests {
         assert_eq!(entry_day(1_700_006_400_000_000), "2023-11-15");
     }
 
+    #[verifies("servicelog/grid-entry-metric-carries-type-g")]
     #[test]
     fn access_metric_key_matches_python_tag_order() {
         let e = entry(
@@ -1407,6 +1417,12 @@ mod tests {
     }
 
     /// `client_platform` recognises the Android and iOS prefixes.
+    #[verifies(
+        "client-user-agent/android-client-is-logged-as-a-with-its-version",
+        "client-user-agent/versioned-ios-client-is-logged-as-i-with-its-version",
+        "client-user-agent/bare-ios-client-is-logged-as-unknown",
+        "client-user-agent/unknown-client-is-logged-as-unknown"
+    )]
     #[test]
     fn client_platform_marker() {
         assert_eq!(client_platform(Some("bo-android-190"), Some(190)), "A");
@@ -1422,6 +1438,10 @@ mod tests {
 
     /// A versioned iOS client is logged as `I` with its version, while a bare
     /// `bo-ios` and an unknown client are `-` with the version absent.
+    #[verifies(
+        "client-user-agent/versioned-ios-client-is-logged-as-i-with-its-version",
+        "client-user-agent/bare-ios-client-is-logged-as-unknown"
+    )]
     #[test]
     fn ios_usage_rows_record_platform_and_version() {
         let mut e = entry(0, None);
@@ -1478,6 +1498,10 @@ mod tests {
 
     /// The cluster constructors record `C`, `interval_count * 10` as
     /// `minute_length`, `None` grid-only fields and `region` 0 / -1.
+    #[verifies(
+        "servicelog/global-cluster-row-records-interval-count-10-as-minute-length",
+        "servicelog/local-cluster-row-keeps-its-tile-coordinates"
+    )]
     #[test]
     fn cluster_entry_constructors() {
         let global = global_cluster_entry(
@@ -1521,6 +1545,10 @@ mod tests {
 
     /// A global cluster row renders `C` at column 6, `interval_count * 10` as
     /// `minute_length` and `-` for the grid-only fields.
+    #[verifies(
+        "servicelog/global-cluster-request-is-logged-with-c",
+        "servicelog/global-cluster-row-records-interval-count-10-as-minute-length"
+    )]
     #[test]
     fn global_cluster_row_renders_dashes_for_grid_only_fields() {
         let e = global_cluster_entry(1_700_000_000_500_000, 0, 6, None, Some("bo-android-190".into()));
@@ -1539,6 +1567,10 @@ mod tests {
     }
 
     /// A local cluster row keeps its tile coordinates and logs `C`.
+    #[verifies(
+        "servicelog/local-cluster-request-is-logged-with-c",
+        "servicelog/local-cluster-row-keeps-its-tile-coordinates"
+    )]
     #[test]
     fn local_cluster_row_keeps_tile_coordinates() {
         let e = local_cluster_entry(1_700_000_000_500_000, 0, 1, None, None, 101, 202, 5);
@@ -1555,6 +1587,7 @@ mod tests {
     }
 
     /// The access metric key carries `type=C` and `grid=-` for a cluster entry.
+    #[verifies("servicelog/cluster-entry-metric-carries-type-c")]
     #[test]
     fn access_metric_key_tags_cluster_type() {
         let e = global_cluster_entry(1_700_000_000_500_000, 0, 6, None, Some("bo-android-190".into()));

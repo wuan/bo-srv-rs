@@ -1471,6 +1471,7 @@ mod tests {
     use super::*;
     use crate::executor::Value as DBValue;
     use crate::mock::MockExecutor;
+    use spec_link::verifies;
 
     fn ts(secs: i64) -> DateTime<Utc> {
         DateTime::<Utc>::from_timestamp(secs, 0).unwrap()
@@ -1549,6 +1550,13 @@ mod tests {
         );
     }
 
+    #[verifies(
+        "client-user-agent/versioned-ios-user-agent-is-allowed",
+        "client-user-agent/existing-android-clients-keep-working",
+        "client-user-agent/bare-ios-user-agent-is-blocked",
+        "client-user-agent/unknown-user-agents-stay-blocked",
+        "client-user-agent/malformed-ios-user-agents-stay-blocked"
+    )]
     #[test]
     fn user_agent_client_parsing() {
         let mut base = Request {
@@ -1619,6 +1627,10 @@ mod tests {
         assert_eq!(req.request_client(), Some("10.0.0.9".to_string()));
     }
 
+    #[verifies(
+        "client-user-agent/old-android-client-is-downgraded",
+        "client-user-agent/ios-client-keeps-its-accept-encoding"
+    )]
     #[test]
     fn fix_bad_accept_header_only_for_old_clients() {
         let mut req = Request {
@@ -1653,6 +1665,7 @@ mod tests {
     /// The compression policy: `gzip` must be advertised, and an old Android
     /// client's stripped header must win over the raw value
     /// (`Renderer.handle_compression` + `fix_bad_accept_header`).
+    #[verifies("client-user-agent/old-android-client-is-downgraded")]
     #[test]
     fn accepts_gzip_matches_accept_encoding_and_client_version() {
         let gzip = Request {
@@ -1712,6 +1725,7 @@ mod tests {
         assert!(ios_client.accepts_gzip());
     }
 
+    #[verifies("client-user-agent/unknown-user-agents-stay-blocked")]
     #[test]
     fn forbidden_rules_are_checked() {
         let mut forbidden = HashSet::new();
@@ -2056,6 +2070,11 @@ mod tests {
 
     /// Recording a region-grid request must not change the response and must
     /// write the Python servicelog row (pre-clamp baselength, clamped region).
+    #[verifies(
+        "client-user-agent/existing-android-clients-keep-working",
+        "client-user-agent/android-client-is-logged-as-a-with-its-version",
+        "servicelog/grid-request-is-logged-with-g"
+    )]
     #[tokio::test]
     async fn jsonrpc_get_strikes_grid_records_usage_entry() {
         let mut mock = MockExecutor::new();
@@ -2233,6 +2252,11 @@ mod tests {
     /// A global cluster request is recorded with query type `C`,
     /// `minute_length = interval_count * 10`, `region = 0` and `-` for the
     /// grid-only fields.
+    #[verifies(
+        "servicelog/global-cluster-request-is-logged-with-c",
+        "servicelog/successful-global-cluster-request-is-recorded",
+        "servicelog/global-cluster-row-records-interval-count-10-as-minute-length"
+    )]
     #[tokio::test]
     async fn jsonrpc_get_global_clusters_records_usage_entry() {
         let mut mock = MockExecutor::new();
@@ -2283,6 +2307,10 @@ mod tests {
 
     /// A local cluster request is recorded with query type `C`, `region = -1`
     /// and the request's `x`/`y`/`data_area`.
+    #[verifies(
+        "servicelog/local-cluster-request-is-logged-with-c",
+        "servicelog/successful-local-cluster-request-is-recorded"
+    )]
     #[tokio::test]
     async fn jsonrpc_get_local_clusters_records_usage_entry() {
         let mut mock = MockExecutor::new();
@@ -2337,6 +2365,7 @@ mod tests {
     }
 
     /// A blocked cluster request is not recorded.
+    #[verifies("servicelog/blocked-cluster-request-is-not-recorded")]
     #[tokio::test]
     async fn blocked_cluster_requests_are_not_recorded() {
         let log_dir = usage_log_dir("blocked-cluster");
@@ -2360,6 +2389,104 @@ mod tests {
         consumer.shutdown();
         let entries: Vec<_> = std::fs::read_dir(&log_dir).unwrap().flatten().collect();
         assert!(entries.is_empty(), "no servicelog file expected");
+        let _ = std::fs::remove_dir_all(&log_dir);
+    }
+
+    /// Every client block reason (user agent, IP, content type, referer) keeps
+    /// both cluster endpoints out of the servicelog.  A final allowed request
+    /// proves the usage log was live, so its row must be the only one written.
+    #[verifies("servicelog/blocked-cluster-request-is-not-recorded")]
+    #[tokio::test]
+    async fn cluster_requests_blocked_for_any_reason_are_not_recorded() {
+        let mut mock = MockExecutor::new();
+        mock.add_rows(
+            "SELECT \"timestamp\" FROM strike_clusters",
+            vec![Row::new(vec![DBValue::Timestamp(ts(1_700_000_000))])],
+        );
+        mock.add_rows(
+            "FROM strike_clusters",
+            vec![cluster_row(42, ts(1_700_000_000))],
+        );
+        let log_dir = usage_log_dir("blocked-cluster-reasons");
+        let (tx, consumer) = crate::service_log::spawn(log_dir.clone(), None, None);
+        let mut forbidden_ips = HashSet::new();
+        forbidden_ips.insert("1.2.3.4".to_string());
+        let service: Service<crate::metrics::RecordingMetrics> = Service::with_parts(
+            Arc::new(mock),
+            ServiceCache::new(),
+            crate::metrics::RecordingMetrics::new(),
+            forbidden_ips,
+        )
+        .with_service_log(tx);
+
+        let blocked = [
+            (
+                "invalid user agent",
+                Request {
+                    user_agent: Some("Mozilla/5.0".to_string()),
+                    ..req_with("5.6.7.8")
+                },
+            ),
+            ("blocked ip", req_with("1.2.3.4")),
+            (
+                "bad content type",
+                Request {
+                    content_type: Some("application/json".to_string()),
+                    ..req_with("5.6.7.8")
+                },
+            ),
+            (
+                "referer",
+                Request {
+                    referer: Some("http://example.com".to_string()),
+                    ..req_with("5.6.7.8")
+                },
+            ),
+        ];
+        for (reason, request) in blocked {
+            let mut req = request.clone();
+            let response = service
+                .jsonrpc_get_global_clusters(&mut req, &json!(60), &json!(0), &json!(1))
+                .await
+                .unwrap();
+            assert_eq!(response, json!({}), "global clusters, {reason}");
+            // The intended rule fired, not an unrelated one.
+            let blocked_reason = req.blocked_reason.unwrap_or_default();
+            assert!(blocked_reason.starts_with(reason), "got {blocked_reason:?}");
+
+            let mut req = request;
+            let response = service
+                .jsonrpc_get_local_clusters(
+                    &mut req,
+                    &json!(101),
+                    &json!(202),
+                    &json!(60),
+                    &json!(0),
+                    &json!(5),
+                    &json!(1),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response, json!({}), "local clusters, {reason}");
+            let blocked_reason = req.blocked_reason.unwrap_or_default();
+            assert!(blocked_reason.starts_with(reason), "got {blocked_reason:?}");
+        }
+
+        let mut allowed = req_with("5.6.7.8");
+        let response = service
+            .jsonrpc_get_global_clusters(&mut allowed, &json!(60), &json!(0), &json!(1))
+            .await
+            .unwrap();
+        assert!(response.get("clusters").is_some());
+
+        drop(service);
+        consumer.shutdown();
+        let content = read_servicelog(&log_dir, &today());
+        assert_eq!(
+            content.lines().count(),
+            1,
+            "only the allowed request is recorded: {content:?}"
+        );
         let _ = std::fs::remove_dir_all(&log_dir);
     }
 
@@ -2816,6 +2943,7 @@ mod tests {
         );
     }
 
+    #[verifies("servicelog/blocked-cluster-request-is-not-recorded")]
     #[tokio::test]
     async fn jsonrpc_get_local_clusters_blocks_invalid_client() {
         let service = Service::new(Arc::new(MockExecutor::new()));

@@ -1,0 +1,19 @@
+[package]
+name = "kg"
+version = "0.1.0"
+edition = "2021"
+description = "Project knowledge-graph tooling; `kg lint` checks the links between OpenSpec specs and tests"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "kg"
+path = "src/main.rs"
+
+[dependencies]
+spec-model = { path = "../spec-model" }
+# Same feature sets as already enabled in the workspace (serde/clap/tokio
+# derives, the root crate's clap), so adding `kg` causes no feature-unification
+# rebuilds between `cargo test` and `cargo test --workspace`.
+syn = { version = "2", features = ["full", "visit"] }
+clap = { version = "4", features = ["derive"] }
