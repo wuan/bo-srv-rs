@@ -28,6 +28,27 @@ enum Command {
     /// reference or project path (`src/stats/parse.rs`), in which case every
     /// concept that lists it is shown. Exits with 2 when nothing matches.
     Impact(ImpactArgs),
+    /// Extract the project into the knowledge graph and write it as JSON.
+    ///
+    /// Nodes are specs, changes, decisions, concepts, tests and the code,
+    /// docs and files concepts link to; every edge records the extractor and
+    /// the file and line it came from. Exits with 2 when the project cannot
+    /// be read.
+    Build(BuildArgs),
+}
+
+#[derive(Args)]
+struct BuildArgs {
+    /// Project root, containing `openspec/` and `kg/`.
+    #[arg(long, default_value = ".")]
+    root: PathBuf,
+    /// Source directory to scan for `#[verifies]`, relative to the root.
+    /// Repeatable.
+    #[arg(long = "scan", value_name = "DIR", default_values = ["src", "tests"])]
+    scan: Vec<PathBuf>,
+    /// Output file, relative to the root; `-` for stdout.
+    #[arg(long, default_value = "target/kg/graph.json")]
+    out: PathBuf,
 }
 
 #[derive(Args)]
@@ -65,7 +86,39 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Lint(args) => lint(args),
         Command::Impact(args) => impact(args),
+        Command::Build(args) => build(args),
     }
+}
+
+fn build(args: BuildArgs) -> ExitCode {
+    let options = kg::BuildOptions {
+        root: args.root.clone(),
+        scan: args.scan,
+    };
+    let graph = match kg::run_build(&options) {
+        Ok(graph) => graph,
+        Err(err) => {
+            eprintln!("kg build: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut json = graph.to_json(&args.root).to_string();
+    json.push('\n');
+    if args.out.as_os_str() == "-" {
+        print!("{json}");
+        return ExitCode::SUCCESS;
+    }
+    let out = args.root.join(&args.out);
+    let written = out
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&out, json));
+    if let Err(err) = written {
+        eprintln!("kg build: cannot write {}: {err}", out.display());
+        return ExitCode::from(2);
+    }
+    eprintln!("kg build: {} -> {}", graph.summary(), args.out.display());
+    ExitCode::SUCCESS
 }
 
 fn impact(args: ImpactArgs) -> ExitCode {

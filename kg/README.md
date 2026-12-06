@@ -7,8 +7,9 @@ is and is extracted (see `doc/planning/knowledge-graph.md`, §3 and §7.2).
 
 Status: draft format from experiment E1. `kg lint` checks these files: the
 front matter must use the subset below (flat keys, block lists), and every
-reference must resolve. `kg impact <concept or path>` reads them together
-with the derived links.
+reference must resolve. `kg build` extracts them, with the OpenSpec specs,
+changes, decisions and `#[verifies]` tests, into the knowledge graph
+(`target/kg/graph.json`); `kg impact <concept or path>` traverses it.
 
 ## Files
 

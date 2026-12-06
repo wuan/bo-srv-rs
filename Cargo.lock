@@ -1604,6 +1604,7 @@ name = "kg"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "serde_json",
  "spec-model",
  "syn 2.0.119",
 ]

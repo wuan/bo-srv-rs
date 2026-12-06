@@ -17,3 +17,4 @@ spec-model = { path = "../spec-model" }
 # rebuilds between `cargo test` and `cargo test --workspace`.
 syn = { version = "2", features = ["full", "visit"] }
 clap = { version = "4", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
