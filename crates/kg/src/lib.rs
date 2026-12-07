@@ -15,6 +15,7 @@ pub mod links;
 pub mod lint;
 pub mod query;
 pub mod resolve;
+pub mod stale;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,9 @@ pub struct LintOptions {
     pub root: PathBuf,
     /// Directories scanned for `#[verifies]`, relative to `root`.
     pub scan: Vec<PathBuf>,
+    /// Git revision to compare against for stale concepts ([`stale`]);
+    /// `None` skips that check.
+    pub base: Option<String>,
 }
 
 /// Runs every check of `kg lint`.
@@ -53,6 +57,13 @@ pub fn run_lint(options: &LintOptions) -> io::Result<lint::Report> {
         .collect();
     let resolver = resolve::Resolver::new(root, &index, concept_ids);
     lint::lint_concepts(&mut report, &resolver, &concepts, &errors);
+    if let Some(base) = &options.base {
+        let changed = stale::changed_files(root, base).map_err(io::Error::other)?;
+        let graph = build::build(&resolver, &scan.links, &concepts);
+        report
+            .findings
+            .extend(stale::stale_concepts(&graph, root, &changed, base));
+    }
     report.sort();
     Ok(report)
 }
