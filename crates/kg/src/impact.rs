@@ -431,3 +431,49 @@ pub fn render(impact: &Impact, root: &Path) -> String {
     );
     out
 }
+
+/// The impact as JSON, with paths relative to `root`: the concept, every
+/// entry (`section`, `reference`, `file`/`line` when located, `authored`
+/// field or `derived` explanation, `via`), and the files to look at.
+pub fn impact_json(impact: &Impact, root: &Path) -> serde_json::Value {
+    use serde_json::json;
+    let entries: Vec<serde_json::Value> = impact
+        .entries
+        .iter()
+        .map(|entry| {
+            let mut value = json!({
+                "section": format!("{:?}", entry.section).to_lowercase(),
+                "reference": entry.reference,
+            });
+            if let Some(location) = &entry.location {
+                value["file"] = json!(crate::graph::relative_file(location, root));
+                if location.line > 0 {
+                    value["line"] = json!(location.line);
+                }
+            }
+            match &entry.origin {
+                Origin::Authored(field) => value["authored"] = json!(field),
+                Origin::Derived(how) => value["derived"] = json!(how),
+            }
+            if let Some(via) = &entry.via {
+                value["via"] = json!(via);
+            }
+            value
+        })
+        .collect();
+    let files: Vec<String> = impact
+        .files(root)
+        .iter()
+        .map(|f| f.display().to_string())
+        .collect();
+    let mut value = json!({
+        "concept": impact.concept,
+        "file": impact.file.strip_prefix(root).unwrap_or(&impact.file).display().to_string(),
+        "entries": entries,
+        "files": files,
+    });
+    if let Some(title) = &impact.title {
+        value["title"] = json!(title);
+    }
+    value
+}

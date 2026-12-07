@@ -42,6 +42,20 @@ decisions) and the rules that go with it. Concepts so far: the servicelog
 row, background vs. interactive queries, JSON-RPC method parameters, and
 settings.
 
+## Knowledge graph
+
+`kg` links specs, tests, changes, decisions, concepts and the code concepts
+name; run it as `cargo run -q -p kg -- <command>`. IDs are typed:
+`spec:<capability>/<slug>`, `con:<slug>`, `fn:<module path>`, … (all kinds:
+`kg node --help`).
+
+- Which requirements, scenarios and tests belong to code, a test or a spec: `kg trace <id>`.
+- What an ID links to, and where each link was found: `kg node <id>`.
+- An ID you do not know yet: `kg search <terms>`.
+- Scenarios without a test, references that do not resolve: `kg gaps`.
+
+Every command takes `--json`.
+
 ## Testing
 
 - `cargo test` covers the main crate; `cargo test --workspace` adds the tooling crates in `crates/`.
