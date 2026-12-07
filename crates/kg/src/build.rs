@@ -3,7 +3,7 @@
 //! | extractor | source | nodes | edges |
 //! | --- | --- | --- | --- |
 //! | OpenSpec | `openspec/specs/`, active-change delta specs | Capability, Requirement, Scenario | `HAS_REQUIREMENT`, `HAS_SCENARIO` |
-//! | OpenSpec | `openspec/changes/` and its archive | Change | `MODIFIES`, `REMOVES` |
+//! | OpenSpec | `openspec/changes/` and its archive | Change (status `active` or `archived`) | `MODIFIES`, `REMOVES` |
 //! | Design | each change's `design.md` | Decision | `HAS_DECISION` |
 //! | Verifies | `#[verifies]` in the scanned sources | Test | `VERIFIES` |
 //! | Authored | `kg/concepts/` | Concept, plus every resolving target (Item, Binary, File, Doc) | `CAPABILITY`, the link fields |
@@ -65,6 +65,7 @@ fn specs(graph: &mut Graph, root: &Path, specs: &SpecIndex) {
                 kind: NodeKind::Capability,
                 title: None,
                 location: main.is_file().then(|| at(&main, 0)),
+                status: None,
             });
         }
         let id = format!("spec:{}", entry.id);
@@ -81,6 +82,7 @@ fn specs(graph: &mut Graph, root: &Path, specs: &SpecIndex) {
             kind,
             title: Some(resolved.title.clone()),
             location: Some(at(&resolved.source, resolved.line)),
+            status: None,
         });
         let (from, edge_kind) = match entry.kind {
             Kind::Requirement => (capability, EdgeKind::HasRequirement),
@@ -104,9 +106,11 @@ fn specs(graph: &mut Graph, root: &Path, specs: &SpecIndex) {
 /// name.
 fn changes(graph: &mut Graph, resolver: &Resolver) {
     let changes = resolver.root().join("openspec/changes");
-    let mut dirs = subdirs(&changes);
-    dirs.extend(subdirs(&changes.join("archive")));
-    for dir in dirs {
+    let active = subdirs(&changes).into_iter().map(|d| (d, "active"));
+    let archived = subdirs(&changes.join("archive"))
+        .into_iter()
+        .map(|d| (d, "archived"));
+    for (dir, status) in active.chain(archived) {
         let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             continue;
         };
@@ -125,6 +129,7 @@ fn changes(graph: &mut Graph, resolver: &Resolver) {
             kind: NodeKind::Change,
             title: None,
             location: Some(location),
+            status: Some(status),
         }) {
             continue;
         }
@@ -164,6 +169,7 @@ fn changes(graph: &mut Graph, resolver: &Resolver) {
                 kind: NodeKind::Decision,
                 title: Some(decision.title.clone()),
                 location: Some(at(&design, decision.line)),
+                status: None,
             });
             graph.add_edge(Edge {
                 from: id.clone(),
@@ -187,6 +193,7 @@ fn tests(graph: &mut Graph, root: &Path, links: &[Link]) {
             kind: NodeKind::Test,
             title: Some(link.function.clone()),
             location: Some(at(&link.file, link.line)),
+            status: None,
         });
         for target in &link.ids {
             graph.add_edge(Edge {
@@ -205,6 +212,7 @@ fn concept_node(graph: &mut Graph, concept: &Concept) {
         kind: NodeKind::Concept,
         title: concept.scalar("title").map(str::to_string),
         location: Some(at(&concept.file, 1)),
+        status: None,
     });
 }
 
@@ -239,6 +247,7 @@ fn concept_edges(graph: &mut Graph, resolver: &Resolver, concept: &Concept) {
                         kind: node_kind,
                         title: None,
                         location: Some(location),
+                        status: None,
                     });
                 }
             }

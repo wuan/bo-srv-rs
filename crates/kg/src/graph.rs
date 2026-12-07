@@ -39,6 +39,27 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    pub const ALL: [NodeKind; 11] = [
+        NodeKind::Capability,
+        NodeKind::Requirement,
+        NodeKind::Scenario,
+        NodeKind::Change,
+        NodeKind::Decision,
+        NodeKind::Concept,
+        NodeKind::Test,
+        NodeKind::Item,
+        NodeKind::Binary,
+        NodeKind::File,
+        NodeKind::Doc,
+    ];
+
+    /// The kind named `name`, ignoring case (`scenario`, `Scenario`).
+    pub fn parse(name: &str) -> Option<NodeKind> {
+        NodeKind::ALL
+            .into_iter()
+            .find(|k| k.name().eq_ignore_ascii_case(name))
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             NodeKind::Capability => "Capability",
@@ -186,6 +207,8 @@ pub struct Node {
     pub kind: NodeKind,
     pub title: Option<String>,
     pub location: Option<Location>,
+    /// `active` or `archived` for a Change; `None` otherwise.
+    pub status: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +226,8 @@ pub struct Graph {
     index: HashMap<String, usize>,
     /// Node ID → indices into `edges`, in insertion order.
     outgoing: HashMap<String, Vec<usize>>,
+    /// Target ID → indices into `edges`, in insertion order.
+    incoming: HashMap<String, Vec<usize>>,
 }
 
 impl Graph {
@@ -218,10 +243,15 @@ impl Graph {
     }
 
     pub fn add_edge(&mut self, edge: Edge) {
+        let index = self.edges.len();
         self.outgoing
             .entry(edge.from.clone())
             .or_default()
-            .push(self.edges.len());
+            .push(index);
+        self.incoming
+            .entry(edge.to.clone())
+            .or_default()
+            .push(index);
         self.edges.push(edge);
     }
 
@@ -260,6 +290,20 @@ impl Graph {
         self.outgoing(id).filter(move |e| e.kind == kind)
     }
 
+    /// Edges pointing at `id` (which need not be a node), in insertion order.
+    pub fn incoming(&self, id: &str) -> impl Iterator<Item = &Edge> {
+        self.incoming
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.edges[i])
+    }
+
+    /// Edges of `kind` pointing at `id`, in insertion order.
+    pub fn incoming_of(&self, id: &str, kind: EdgeKind) -> impl Iterator<Item = &Edge> {
+        self.incoming(id).filter(move |e| e.kind == kind)
+    }
+
     /// The graph as JSON, with paths relative to `root`:
     ///
     /// ```json
@@ -269,52 +313,10 @@ impl Graph {
     ///               "extractor": "openspec", "file": "…", "line": 9 }] }
     /// ```
     ///
-    /// `title`, `file` and `line` are omitted when unknown (`line` also when
-    /// only the file is known).
+    /// See [`node_json`] and [`edge_json`] for the objects.
     pub fn to_json(&self, root: &Path) -> Value {
-        let relative = |location: &Location| {
-            location
-                .file
-                .strip_prefix(root)
-                .unwrap_or(&location.file)
-                .display()
-                .to_string()
-        };
-        let nodes: Vec<Value> = self
-            .nodes
-            .iter()
-            .map(|node| {
-                let mut value = json!({ "id": node.id, "kind": node.kind.name() });
-                if let Some(title) = &node.title {
-                    value["title"] = json!(title);
-                }
-                if let Some(location) = &node.location {
-                    value["file"] = json!(relative(location));
-                    if location.line > 0 {
-                        value["line"] = json!(location.line);
-                    }
-                }
-                value
-            })
-            .collect();
-        let edges: Vec<Value> = self
-            .edges
-            .iter()
-            .map(|edge| {
-                let location = &edge.provenance.location;
-                let mut value = json!({
-                    "from": edge.from,
-                    "kind": edge.kind.name(),
-                    "to": edge.to,
-                    "extractor": edge.provenance.extractor.name(),
-                    "file": relative(location),
-                });
-                if location.line > 0 {
-                    value["line"] = json!(location.line);
-                }
-                value
-            })
-            .collect();
+        let nodes: Vec<Value> = self.nodes.iter().map(|n| node_json(n, root)).collect();
+        let edges: Vec<Value> = self.edges.iter().map(|e| edge_json(e, root)).collect();
         json!({ "format": FORMAT_VERSION, "nodes": nodes, "edges": edges })
     }
 
@@ -347,6 +349,62 @@ impl Graph {
     }
 }
 
+/// `location.file` relative to `root`.
+pub fn relative_file(location: &Location, root: &Path) -> String {
+    location
+        .file
+        .strip_prefix(root)
+        .unwrap_or(&location.file)
+        .display()
+        .to_string()
+}
+
+/// `file:line` relative to `root`, or just `file` when the line is unknown.
+pub fn render_location(location: &Location, root: &Path) -> String {
+    let file = relative_file(location, root);
+    if location.line > 0 {
+        format!("{file}:{}", location.line)
+    } else {
+        file
+    }
+}
+
+/// A node as JSON: `id`, `kind`, and when known `title`, `status`, `file`
+/// and `line` (`line` is omitted when only the file is known).
+pub fn node_json(node: &Node, root: &Path) -> Value {
+    let mut value = json!({ "id": node.id, "kind": node.kind.name() });
+    if let Some(title) = &node.title {
+        value["title"] = json!(title);
+    }
+    if let Some(status) = node.status {
+        value["status"] = json!(status);
+    }
+    if let Some(location) = &node.location {
+        value["file"] = json!(relative_file(location, root));
+        if location.line > 0 {
+            value["line"] = json!(location.line);
+        }
+    }
+    value
+}
+
+/// An edge as JSON: `from`, `kind`, `to`, and its provenance (`extractor`,
+/// `file`, `line`).
+pub fn edge_json(edge: &Edge, root: &Path) -> Value {
+    let location = &edge.provenance.location;
+    let mut value = json!({
+        "from": edge.from,
+        "kind": edge.kind.name(),
+        "to": edge.to,
+        "extractor": edge.provenance.extractor.name(),
+        "file": relative_file(location, root),
+    });
+    if location.line > 0 {
+        value["line"] = json!(location.line);
+    }
+    value
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +416,7 @@ mod tests {
             kind,
             title: None,
             location: None,
+            status: None,
         }
     }
 
@@ -404,6 +463,28 @@ mod tests {
         );
         assert!(!graph.contains("spec:demo/a"));
         assert_eq!(graph.outgoing("spec:demo/a").count(), 1);
+        let sources: Vec<&str> = graph
+            .incoming("spec:demo/a")
+            .map(|e| e.from.as_str())
+            .collect();
+        assert_eq!(sources, ["cap:demo"]);
+        assert_eq!(
+            graph
+                .incoming_of("spec:demo/s", EdgeKind::HasScenario)
+                .count(),
+            1
+        );
+        assert_eq!(graph.incoming("cap:demo").count(), 0);
+    }
+
+    #[test]
+    fn kinds_parse_ignoring_case() {
+        assert_eq!(NodeKind::parse("scenario"), Some(NodeKind::Scenario));
+        assert_eq!(NodeKind::parse("Item"), Some(NodeKind::Item));
+        assert_eq!(NodeKind::parse("module"), None);
+        for kind in NodeKind::ALL {
+            assert_eq!(NodeKind::parse(kind.name()), Some(kind));
+        }
     }
 
     #[test]
@@ -438,6 +519,7 @@ mod tests {
                 file: PathBuf::from("/root/openspec/specs/demo/spec.md"),
                 line: 3,
             }),
+            status: None,
         });
         graph.add_node(node("bin:tool", NodeKind::Binary));
         graph.add_edge(edge("cap:demo", EdgeKind::HasRequirement, "spec:demo/a"));

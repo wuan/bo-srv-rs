@@ -3,7 +3,8 @@
 //! `kg lint` checks what neither the compiler nor OpenSpec checks: which
 //! scenarios have no `#[verifies]` test, and whether the references in the
 //! authored `kg/concepts/` files resolve. `kg build` extracts the project
-//! into a [`graph::Graph`], which `kg impact` traverses.
+//! into a [`graph::Graph`], which `kg impact` and the queries in [`query`]
+//! (`kg node`, `trace`, `gaps`, `search`) traverse.
 
 pub mod build;
 pub mod concepts;
@@ -12,6 +13,7 @@ pub mod graph;
 pub mod impact;
 pub mod links;
 pub mod lint;
+pub mod query;
 pub mod resolve;
 
 use std::io;
