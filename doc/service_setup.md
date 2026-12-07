@@ -34,8 +34,9 @@ sudo ./install_release.sh
 ## Configuration
 
 The service reads `./blitzortung.conf` (relative to the unit's working
-directory) if it exists, else `/etc/blitzortung.conf` (see the README for the
-full format):
+directory) if it exists and can be read, else `/etc/blitzortung.conf`; an
+unreadable `./blitzortung.conf` is skipped with a warning (see the README for
+the full format):
 
 ```ini
 [webservice]
@@ -52,6 +53,10 @@ connection_count = 3
 [auth]
 username = <blitzortung.org account>
 password = <blitzortung.org password>
+
+[statsd]
+# Common part only: the service appends `.service`, the importers `.import`.
+prefix = org.blitzortung
 ```
 
 ## Log directory

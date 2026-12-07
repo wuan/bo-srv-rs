@@ -146,7 +146,8 @@ cargo run --bin bo-webservice -- --protocol lsp
 ### Configuration
 
 At startup a `blitzortung.conf` INI file is searched in `./blitzortung.conf`
-then `/etc/blitzortung.conf` (mirroring `blitzortung/config.py`); set
+then `/etc/blitzortung.conf` (mirroring `blitzortung/config.py`); a file that
+exists but cannot be read is skipped with a warning naming it.  Set
 `BO_CONFIG=/path/to/file` to point at an explicit file instead.  The file has
 these sections (every key has a built-in default; `[auth]` is needed for the
 protected data feeds):
@@ -175,7 +176,7 @@ password = <blitzortung.org password>
 [statsd]
 host = localhost
 port = 8125
-prefix = org.blitzortung.service
+prefix = org.blitzortung
 ```
 
 The `[auth]` section holds the HTTP basic-auth credentials for the protected
@@ -183,13 +184,17 @@ data feeds (`data.blitzortung.org`), mirroring `Config.get_username()` /
 `Config.get_password()`.
 
 The optional `[statsd]` section points at the local StatsD receiver (default
-`localhost:8125`, prefix `org.blitzortung.service`) as in the Python
-implementation.  The service uses the configured `prefix`; the importer CLIs
+`localhost:8125`, prefix `org.blitzortung`).  Each tool appends its own name
+to the prefix: the service sends under `<prefix>.service`, the importer CLIs
 (`bo-import`, `bo-import-websocket`, `bo-update`, and `bo-cluster --metrics`)
-use `org.blitzortung.import` (matching the Python `StatsClient(...,
-prefix='org.blitzortung.import')`) unless `prefix` is set to something other
-than the service default: an explicit `prefix = org.blitzortung.service` is
-replaced by the import prefix as well.
+under `<prefix>.import`, so the defaults are `org.blitzortung.service` and
+`org.blitzortung.import` as in the Python implementation.  An empty prefix
+leaves only the tool name (`service.…`, `import.…`).
+
+> **Upgrading:** `prefix` used to hold the service's full prefix.  A config
+> with `prefix = org.blitzortung.service` (or `BO_STATSD_PREFIX` set to it)
+> now sends `org.blitzortung.service.service.…`; remove the setting or set
+> it to `org.blitzortung`.
 
 Environment variables supplement/override the file (explicit env vars win):
 
@@ -208,7 +213,7 @@ Environment variables supplement/override the file (explicit env vars win):
 | `BO_BLITZORTUNG_PASSWORD` | *(empty)* | `[auth]` password |
 | `BO_STATSD_HOST` | `localhost` | StatsD receiver host |
 | `BO_STATSD_PORT` | `8125` | StatsD receiver UDP port |
-| `BO_STATSD_PREFIX` | `org.blitzortung.service` | StatsD metric name prefix |
+| `BO_STATSD_PREFIX` | `org.blitzortung` | StatsD metric name prefix; the service appends `.service`, the importers `.import` |
 | `BO_SERVICE_SERVICELOG` | *(disabled)* | usage-log **directory** (empty disables it); alias `BO_SERVICE_LOG_DIR` |
 | `BO_GEOIP_DB` | `/var/lib/GeoIP/GeoLite2-City.mmdb` | GeoIP database for the usage-log consumer; alias `BO_SERVICE_GEOIP_DB` |
 
@@ -292,8 +297,8 @@ are used as given.
 
 An **explicitly configured** directory must exist **and be writable** by the
 service user; existence alone is not enough (`/var/log/blitzortung` often exists
-but is not writable).  An unusable explicit directory — missing (a regular file
-is reported as missing too) or not writable — disables the consumer with a
+but is not writable).  An unusable explicit directory — missing, not a
+directory (a regular file), or not writable — disables the consumer with a
 **single** `WARN` at startup
 naming the path and the reason.  Explicit-but-unusable is **warn-and-disable**,
 not a startup failure, so a bad value never prevents the service from running.
@@ -391,8 +396,8 @@ crash cannot be handled — the OS reclaims the process before the drain runs.)
 ### Metrics (optional)
 
 When the service's StatsD sender is configured, the consumer also emits the
-Python tool's `access,<tags>` counter under the `org.blitzortung.service`
-prefix:
+Python tool's `access,<tags>` counter under the service prefix
+(`org.blitzortung.service` by default):
 
 ```text
 org.blitzortung.service.access,version=190,region=3,minutes=60,offset=0,grid=10000,data_area=101x202-5,country=DE:1|c
@@ -507,7 +512,8 @@ for unknown country/city is normalised to "unknown" and never appears as a
 Like the Python service (`blitzortung/service/metrics.py`), the service sends
 counters, gauges and timings to a **local StatsD receiver** over UDP —
 `localhost:8125` by default, under the `org.blitzortung.service` prefix
-(`[statsd]` / `BO_STATSD_*` override host, port and prefix).  The payloads are
+(`[statsd]` / `BO_STATSD_*` override host, port and the `org.blitzortung` part
+of the prefix).  The payloads are
 plain StatsD lines (`<name>:<value>|<type>`), e.g.:
 
 ```text
@@ -554,8 +560,9 @@ affects request handling.
 
 ### Importer metrics
 
-The importer CLIs report to the same receiver under the
-`org.blitzortung.import` prefix, matching the Python tools:
+The importer CLIs report to the same receiver under the import prefix
+(`<prefix>.import`, `org.blitzortung.import` by default), matching the Python
+tools:
 
 | Tool | Metrics |
 | --- | --- |
@@ -565,7 +572,7 @@ The importer CLIs report to the same receiver under the
 | `bo-cluster --metrics` | `clusters.strikes` gauge (strikes selected), `clusters.produced` gauge (clusters built), `clusters.calculate` timing (ms, at least `1`); with `--insert` also `clusters.inserted` gauge and `clusters.insert` timing (ms) |
 
 `bo-cluster` emits nothing unless `--metrics` is given, and shares the importer
-prefix/receiver (`org.blitzortung.import`).  `clusters.calculate` times only the
+prefix/receiver (`org.blitzortung.import` by default).  `clusters.calculate` times only the
 clustering algorithm (not the strike `SELECT`); `clusters.insert` times the
 `--insert` database phase.
 

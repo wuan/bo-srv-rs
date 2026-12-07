@@ -8,6 +8,9 @@ defined_by:
   - fn:config::Config::from_env_with_diagnostics
   - fn:config::default_config_paths
   - type:config::ConfigDiagnostics
+  - fn:config::Config::service_statsd_prefix
+  - fn:config::Config::import_statsd_prefix
+  - fn:metrics::tool_prefix
 consumed_by:
   - bin:bo-webservice
   - bin:bo-db
@@ -29,7 +32,8 @@ fixtures_in:
 
 Every setting resolves with the precedence **CLI > environment > INI file >
 built-in default**. `Config::from_env_with_diagnostics` reads the INI file
-(`BO_CONFIG`, else `./blitzortung.conf`, else `/etc/blitzortung.conf`) and
+(`BO_CONFIG`, else the first readable of `./blitzortung.conf` and
+`/etc/blitzortung.conf`; an unreadable one is skipped with a warning) and
 applies the `BO_*` environment variables over it, for every tool. The CLI
 layer exists only in `bo-webservice` (port, protocol, servicelog directory,
 GeoIP database), in its `effective_*` / `resolve_*` functions.
@@ -39,10 +43,11 @@ Before adding or changing a setting:
 - **One setting, up to five places:** the `Config` field and its INI key, the `BO_*` variable in `from_env_with_diagnostics`, the clap option and its `effective_*` function (`bo-webservice` only), the README tables (precedence under *Run*, variables under *Configuration*), and the example in `doc/service_setup.md`.
 - **A missing config file is not an error.** The tools warn (`ConfigDiagnostics`) and continue with defaults, so a mistyped path or key shows up as default behaviour, not as a failure. Tests cover the diagnostics; keep them in step.
 - **Only the INI file is read.** The legacy YAML `config.yml` is ignored on purpose (see the README note).
-- **Defaults differ per tool in one place:** the importers (and `bo-cluster --metrics`) use the StatsD prefix `org.blitzortung.import` unless a different prefix is configured; even an explicit `org.blitzortung.service` is replaced for them. The service uses the configured `[statsd] prefix`.
-- **Paths are checked, not trusted.** The servicelog directory must exist and be writable; a file-like `--servicelog` path (one with an extension) is reduced to its directory, while environment and config-file values are used as given.
+- **The StatsD prefix is per tool:** `[statsd] prefix` holds only the common part (default `org.blitzortung`); `Config::service_statsd_prefix` appends `.service` for the service, `Config::import_statsd_prefix` appends `.import` for the importers and `bo-cluster --metrics`. Use those, never `statsd_prefix` directly, when building a sender.
+- **Paths are checked, not trusted.** The servicelog directory must exist, be a directory and be writable (each failure has its own startup reason); a file-like `--servicelog` path (one with an extension) is reduced to its directory, while environment and config-file values are used as given.
 
 The behaviour is specified by the `settings` capability, whose scenarios are
 linked to their tests. Log texts, INI parsing details and some edge cases are
 deliberately left unspecified; see the `specify-rpc-parameters-and-settings`
-design.
+design. `split-statsd-prefix-and-harden-settings` fixed the prefix, the
+servicelog reason for a regular file and the search past unreadable files.

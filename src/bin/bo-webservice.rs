@@ -30,18 +30,20 @@ use blitzortung_srv::{http, postgres::PostgresExecutor, service::Service, transp
 /// Build the service metrics sink.
 ///
 /// Uses [`StatsDMetrics`] against the configured local StatsD receiver
-/// (default `localhost:8125`, `org.blitzortung.service` prefix).  When the
+/// (default `localhost:8125`) under the configured prefix plus `.service`
+/// (`org.blitzortung.service` by default).  When the
 /// socket cannot be set up the service falls back to
 /// [`NoopMetrics`](blitzortung_srv::metrics::NoopMetrics) so a missing metrics
 /// daemon can never prevent startup.
 fn build_metrics(config: &Config) -> std::sync::Arc<dyn Metrics> {
     let (host, port) = config.statsd_address();
-    match StatsDMetrics::with_address_and_prefix(host, port, config.statsd_prefix.clone()) {
+    let prefix = config.service_statsd_prefix();
+    match StatsDMetrics::with_address_and_prefix(host, port, prefix.clone()) {
         Ok(metrics) => {
             log::info!(
                 "sending StatsD metrics to {} with prefix {:?}",
                 metrics.target(),
-                config.statsd_prefix
+                prefix
             );
             std::sync::Arc::new(metrics)
         }
@@ -127,7 +129,7 @@ enum ServicelogResolution {
 /// `/var/log/blitzortung/servicelog.log` lands in `/var/log/blitzortung`.  A
 /// path without an extension (e.g. `/var/log/blitzortung/servicelog_2023-11-14`)
 /// is used as given.  Environment and config-file values are never reduced.
-/// An unusable (missing or non-writable) directory
+/// An unusable (missing, not a directory, or non-writable) directory
 /// disables the consumer and is reported once at startup.
 fn resolve_servicelog(cli: Option<&std::path::Path>, config: &Config) -> ServicelogResolution {
     let explicit = cli.is_some() || config.service_log_dir.is_some();
@@ -143,6 +145,8 @@ fn resolve_servicelog(cli: Option<&std::path::Path>, config: &Config) -> Service
         Some(path) => ServicelogResolution::Unusable {
             reason: if path.is_dir() {
                 "is not writable by the service user"
+            } else if path.exists() {
+                "is not a directory"
             } else {
                 "does not exist"
             },
@@ -513,8 +517,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&cli);
     }
 
-    /// The default fallback that exists but is not writable is `Unusable`
-    /// (disabled), never enabled.
+    /// A configured path that is a regular file is `Unusable` (disabled) and
+    /// reported as not a directory.
     #[verifies("settings/a-configured-directory-that-cannot-be-used-leaves-logging-off")]
     #[test]
     fn unwritable_directory_is_unusable() {
@@ -528,7 +532,12 @@ mod tests {
             ..Config::default()
         };
         match resolve_servicelog(None, &config) {
-            ServicelogResolution::Unusable { explicit, .. } => assert!(explicit),
+            ServicelogResolution::Unusable {
+                explicit, reason, ..
+            } => {
+                assert!(explicit);
+                assert_eq!(reason, "is not a directory");
+            }
             other => panic!("expected Unusable, got {other:?}"),
         }
         let _ = std::fs::remove_file(&file);
