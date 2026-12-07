@@ -705,7 +705,7 @@ mod tests {
         let output = fetch_clusters(&mock, &options(), &interval).await.unwrap();
         assert_eq!(output.lines().count(), 1);
         assert!(output.contains(" 3 "), "strike_count: {output}");
-        assert!(output.contains("37.3"), "area: {output}");
+        assert!(output.contains(" 37.9 "), "area: {output}");
     }
 
     #[tokio::test]

@@ -523,12 +523,9 @@ mod tests {
         assert_eq!(cluster.timestamp.datetime, Some(time_interval.end));
         assert_eq!(cluster.interval_seconds, 10 * 60);
         assert_eq!(cluster.strike_count, 3);
-        // The geodesic area is close to Python's `geographiclib` result
-        // (38.2 km² with the 2016 test's ring).  See the module docs of
-        // `clustering::geometry` for the simplification deviation: `geo`'s
-        // Douglas-Peucker keeps a slightly different vertex set than GEOS, so
-        // the area here is 37.3 km².
-        assert_eq!(cluster.area, Some(37.3));
+        // The geodesic area is close to the 38.2 km² reference ring. Geo 0.34
+        // changed buffer vertex placement, yielding 37.9 km² after simplification.
+        assert_eq!(cluster.area, Some(37.9));
         let shape = cluster.shape.as_ref().expect("a shape");
         assert!(shape.first() == shape.last(), "the ring must be closed");
         // The buffered shape surrounds the hull of the three clustered strikes
