@@ -1,33 +1,231 @@
 //! `kg lint --base <rev>`: concepts that may have gone stale.
 //!
-//! A concept lists the files that change with it. When a branch changes one
-//! of those files but not the concept file, the concept may no longer hold.
-//! That is reported as a note, never as an error: most edits to a linked
-//! file (`src/service.rs` is linked by several concepts) leave the concept
-//! true, and only a reader can tell. The note names the changed files and the
-//! links that point into them, so checking it takes one read of the concept.
+//! A concept lists what changes with it. When a branch changes what one of
+//! its links points at but not the concept file, the concept may no longer
+//! hold. That is reported as a note, never as an error: most edits leave the
+//! concept true, and only a reader can tell. The note names the changed files
+//! and the links that point into them, so checking it takes one read of the
+//! concept.
+//!
+//! A link counts as changed when the diff touches the lines it points at
+//! ([`span`]): a Rust item with its doc comment and attributes, a Markdown
+//! section (doc anchor, requirement, scenario), or a decision's paragraph.
+//! Links to a whole file (`file:`, `bin:`, `cap:`, a doc without anchor) and
+//! targets whose extent cannot be found count on any change to their file.
 //!
 //! "Changed" means changed in the working tree or in a commit since the
 //! merge-base of `<rev>` and `HEAD`, so the check works the same before a
 //! commit, on a branch, and in CI on a pull request.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::Command;
 
-use crate::graph::{relative_file, EdgeKind, Graph, NodeKind};
+use crate::graph::{relative_file, EdgeKind, Graph, Node, NodeKind};
 use crate::lint::{Finding, Severity};
 
-/// Files (relative to `root`) changed between the merge-base of `base` and
-/// `HEAD`, and the working tree.
-pub fn changed_files(root: &Path, base: &str) -> Result<BTreeSet<String>, String> {
+/// Changed lines per file (relative to the root), numbered as in the working
+/// tree.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Changes {
+    files: BTreeMap<String, Lines>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lines {
+    /// The whole file counts as changed (binary, mode change, or unknown).
+    All,
+    /// Inclusive, 1-based line ranges.
+    Ranges(Vec<(usize, usize)>),
+}
+
+impl Changes {
+    /// Every line of each of `files` changed.
+    pub fn whole_files<S: Into<String>>(files: impl IntoIterator<Item = S>) -> Self {
+        Changes {
+            files: files.into_iter().map(|f| (f.into(), Lines::All)).collect(),
+        }
+    }
+
+    /// The changes in the output of `git diff -U0`. A pure deletion after
+    /// line `n` counts as a change of line `n` (line 1 at the top).
+    /// Deleted files are left out: nothing can link into them any more.
+    pub fn parse_diff(diff: &str) -> Self {
+        let mut files = BTreeMap::new();
+        let mut current: Option<String> = None;
+        for line in diff.lines() {
+            if let Some(header) = line.strip_prefix("diff --git ") {
+                // Replaced by the exact `+++ b/` path when the diff has hunks.
+                current = header.rsplit_once(" b/").map(|(_, path)| path.to_string());
+                if let Some(path) = &current {
+                    files.insert(path.clone(), Lines::All);
+                }
+            } else if line == "+++ /dev/null" {
+                if let Some(path) = current.take() {
+                    files.remove(&path);
+                }
+            } else if let Some(path) = line.strip_prefix("+++ b/") {
+                if let Some(old) = current.replace(path.to_string()) {
+                    files.remove(&old);
+                }
+                files.insert(path.to_string(), Lines::All);
+            } else if let (Some(path), Some(range)) = (&current, hunk_range(line)) {
+                match files.entry(path.clone()).or_insert(Lines::All) {
+                    lines @ Lines::All => *lines = Lines::Ranges(vec![range]),
+                    Lines::Ranges(ranges) => ranges.push(range),
+                }
+            }
+        }
+        Changes { files }
+    }
+
+    /// Whether `file` changed at all.
+    pub fn contains_file(&self, file: &str) -> bool {
+        self.files.contains_key(file)
+    }
+
+    /// Whether a change touches lines `first..=last` of `file`.
+    pub fn touches(&self, file: &str, first: usize, last: usize) -> bool {
+        match self.files.get(file) {
+            None => false,
+            Some(Lines::All) => true,
+            Some(Lines::Ranges(ranges)) => ranges.iter().any(|&(a, b)| a <= last && first <= b),
+        }
+    }
+}
+
+/// The new-side lines of a `@@ -a,b +c,d @@` hunk header.
+fn hunk_range(line: &str) -> Option<(usize, usize)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let new = rest.split_whitespace().nth(1)?.strip_prefix('+')?;
+    let (start, count) = match new.split_once(',') {
+        Some((start, count)) => (start.parse::<usize>().ok()?, count.parse::<usize>().ok()?),
+        None => (new.parse::<usize>().ok()?, 1),
+    };
+    Some(if count == 0 {
+        (start.max(1), start.max(1))
+    } else {
+        (start, start + count - 1)
+    })
+}
+
+/// What changed between the merge-base of `base` and `HEAD`, and the working
+/// tree.
+pub fn changes(root: &Path, base: &str) -> Result<Changes, String> {
     let merge_base = git(root, &["merge-base", base, "HEAD"])?;
     let merge_base = merge_base.trim();
-    let names = git(
+    let diff = git(
         root,
-        &["diff", "--name-only", "--relative", merge_base, "--"],
+        &[
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--relative",
+            merge_base,
+            "--",
+        ],
     )?;
-    Ok(names.lines().map(str::to_string).collect())
+    Ok(Changes::parse_diff(&diff))
+}
+
+/// The lines `node` points at, `None` for its whole file: a Rust item with
+/// its doc comment and attributes, or the Markdown section or paragraph at
+/// its line. `text` is the content of the node's file.
+pub fn span(node: &Node, text: &str) -> Option<(usize, usize)> {
+    let location = node.location.as_ref()?;
+    if location.line == 0 {
+        return None;
+    }
+    let extension = location.file.extension().and_then(|e| e.to_str());
+    match (node.kind, extension) {
+        (NodeKind::Item, Some("rs")) => rust_item_span(text, location.line),
+        (
+            NodeKind::Doc | NodeKind::Requirement | NodeKind::Scenario | NodeKind::Decision,
+            Some("md"),
+        ) => markdown_span(text, location.line),
+        _ => None,
+    }
+}
+
+/// The item declared at `line`: back over the doc comment and attributes
+/// above it, forward to the first line at which the declaration parses as
+/// a complete item. `None` when it never does.
+fn rust_item_span(text: &str, line: usize) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let declaration = line.checked_sub(1).filter(|&i| i < lines.len())?;
+    let mut first = declaration;
+    while first > 0 {
+        let above = lines[first - 1].trim_start();
+        if above.starts_with("//") || above.starts_with("#[") {
+            first -= 1;
+        } else {
+            break;
+        }
+    }
+    let mut source = String::new();
+    for (index, current) in lines.iter().enumerate().skip(declaration) {
+        source.push_str(current);
+        source.push('\n');
+        let end = current.trim_end();
+        if (end.ends_with('}') || end.ends_with(';')) && parses_as_item(&source) {
+            return Some((first + 1, index + 1));
+        }
+    }
+    None
+}
+
+fn parses_as_item(source: &str) -> bool {
+    syn::parse_str::<syn::Item>(source).is_ok()
+        || syn::parse_str::<syn::ImplItem>(source).is_ok()
+        || syn::parse_str::<syn::TraitItem>(source).is_ok()
+}
+
+/// A heading at `line` spans to the next heading of the same or a higher
+/// level; any other line spans its paragraph, or its list item.
+fn markdown_span(text: &str, line: usize) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = line.checked_sub(1).filter(|&i| i < lines.len())?;
+    let level = heading_level(lines[start]);
+    let item = is_list_item(lines[start]);
+    let mut in_fence = false;
+    let mut end = start;
+    for (index, current) in lines.iter().enumerate().skip(start + 1) {
+        if current.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+        }
+        let ends = if in_fence {
+            false
+        } else if level > 0 {
+            (1..=level).contains(&heading_level(current))
+        } else {
+            current.trim().is_empty()
+                || heading_level(current) > 0
+                || (item && is_list_item(current))
+        };
+        if ends {
+            break;
+        }
+        end = index;
+    }
+    Some((start + 1, end + 1))
+}
+
+/// 1 to 6 for an ATX heading, else 0.
+fn heading_level(line: &str) -> usize {
+    let level = line.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&level) && line[level..].starts_with(' ') {
+        level
+    } else {
+        0
+    }
+}
+
+fn is_list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("- ") || line.starts_with("* ")
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -50,21 +248,17 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 /// How many links per file a note names before it says `+n more`.
 const LINKS_PER_FILE: usize = 3;
 
-/// One `stale-concept` note per concept that links a file in `changed` but
-/// is not in `changed` itself. `related` links are not followed: a related
-/// concept has its own note.
-pub fn stale_concepts(
-    graph: &Graph,
-    root: &Path,
-    changed: &BTreeSet<String>,
-    base: &str,
-) -> Vec<Finding> {
+/// One `stale-concept` note per concept with a link whose target `changed`
+/// touches ([`span`]), unless the concept file changed too. `related` links
+/// are not followed: a related concept has its own note.
+pub fn stale_concepts(graph: &Graph, root: &Path, changed: &Changes, base: &str) -> Vec<Finding> {
+    let mut texts: HashMap<String, Option<String>> = HashMap::new();
     let mut findings = Vec::new();
     for concept in graph.nodes_of(NodeKind::Concept) {
         let Some(location) = &concept.location else {
             continue;
         };
-        if changed.contains(&relative_file(location, root)) {
+        if changed.contains_file(&relative_file(location, root)) {
             continue;
         }
         // Changed file -> links into it, in edge order.
@@ -73,11 +267,24 @@ pub fn stale_concepts(
             if edge.kind == EdgeKind::Related {
                 continue;
             }
-            let Some(target) = graph.node(&edge.to).and_then(|n| n.location.as_ref()) else {
+            let Some(node) = graph.node(&edge.to) else {
+                continue;
+            };
+            let Some(target) = &node.location else {
                 continue;
             };
             let file = relative_file(target, root);
-            if !changed.contains(&file) {
+            if !changed.contains_file(&file) {
+                continue;
+            }
+            let text = texts
+                .entry(file.clone())
+                .or_insert_with(|| std::fs::read_to_string(&target.file).ok());
+            let touched = match text.as_deref().and_then(|text| span(node, text)) {
+                Some((first, last)) => changed.touches(&file, first, last),
+                None => true,
+            };
+            if !touched {
                 continue;
             }
             let link = format!("{} {}", edge.kind.name(), edge.to);
@@ -143,13 +350,13 @@ mod tests {
         .unwrap()
     }
 
-    fn set(files: &[&str]) -> BTreeSet<String> {
-        files.iter().map(|f| f.to_string()).collect()
+    /// `(concept file name, message)` of each note, for whole changed files.
+    fn notes(changed: &[&str]) -> Vec<(String, String)> {
+        notes_for(&Changes::whole_files(changed.iter().copied()))
     }
 
-    /// `(concept file name, message)` of each note.
-    fn notes(changed: &[&str]) -> Vec<(String, String)> {
-        stale_concepts(&graph(), &fixture(), &set(changed), "main")
+    fn notes_for(changed: &Changes) -> Vec<(String, String)> {
+        stale_concepts(&graph(), &fixture(), changed, "main")
             .into_iter()
             .map(|f| {
                 assert_eq!(
@@ -252,7 +459,7 @@ mod tests {
                 },
             });
         }
-        let found = stale_concepts(&graph, root, &set(&["src/m.rs"]), "main");
+        let found = stale_concepts(&graph, root, &Changes::whole_files(["src/m.rs"]), "main");
         assert!(
             found[0].message.contains(
                 "src/m.rs (CONSUMED_BY fn:m::f0, CONSUMED_BY fn:m::f1, CONSUMED_BY fn:m::f2, +2 more)"
@@ -260,6 +467,149 @@ mod tests {
             "{}",
             found[0].message
         );
+    }
+
+    /// A diff of `src/things.rs` at `lines`.
+    fn things_diff(lines: &str) -> Changes {
+        Changes::parse_diff(&format!(
+            "diff --git a/src/things.rs b/src/things.rs\n\
+             --- a/src/things.rs\n\
+             +++ b/src/things.rs\n\
+             @@ -1 +{lines} @@\n"
+        ))
+    }
+
+    #[test]
+    fn only_touched_items_count() {
+        // `fn build` is line 15; `inner::nested` (18) is linked by nothing
+        // but the whole-file `fixtures_in` link.
+        let found = notes_for(&things_diff("18"));
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0]
+                .1
+                .contains("src/things.rs (FIXTURES_IN file:src/things.rs); check"),
+            "{}",
+            found[0].1
+        );
+        let found = notes_for(&things_diff("15"));
+        assert!(
+            found[0].1.contains(
+                "src/things.rs (DEFINED_BY fn:things::build, FIXTURES_IN file:src/things.rs)"
+            ),
+            "{}",
+            found[0].1
+        );
+        // `impl Thing` is not `struct Thing` (line 1).
+        let found = notes_for(&things_diff("4"));
+        assert!(!found[0].1.contains("type:things::Thing"), "{}", found[0].1);
+    }
+
+    #[test]
+    fn only_touched_sections_count() {
+        let readme = fs::read_to_string(fixture().join("README.md")).unwrap();
+        let line = readme
+            .lines()
+            .position(|l| l.starts_with('#') && l.contains("File format"))
+            .unwrap()
+            + 1;
+        let diff = |at: usize| {
+            Changes::parse_diff(&format!(
+                "diff --git a/README.md b/README.md\n+++ b/README.md\n@@ -1,0 +{at},1 @@\n"
+            ))
+        };
+        let names = |changed: &Changes| -> Vec<String> {
+            notes_for(changed).into_iter().map(|(f, _)| f).collect()
+        };
+        // In the section: `con:demo`; `con:broken` links the whole README.
+        assert_eq!(names(&diff(line)), ["broken.md", "demo.md"]);
+        // Above the heading only the whole-file link counts.
+        if line > 1 {
+            assert_eq!(names(&diff(line - 1)), ["broken.md"]);
+        }
+    }
+
+    #[test]
+    fn parse_diff_reads_hunks_renames_and_deletions() {
+        let changes = Changes::parse_diff(
+            "diff --git a/a.rs b/a.rs\n\
+             index 1..2 100644\n\
+             --- a/a.rs\n\
+             +++ b/a.rs\n\
+             @@ -3,2 +3,4 @@ fn x() {\n\
+             +x\n\
+             @@ -20,3 +22,0 @@\n\
+             diff --git a/old.md b/new.md\n\
+             similarity index 90%\n\
+             rename from old.md\n\
+             rename to new.md\n\
+             --- a/old.md\n\
+             +++ b/new.md\n\
+             @@ -1 +1 @@\n\
+             diff --git a/gone.rs b/gone.rs\n\
+             --- a/gone.rs\n\
+             +++ /dev/null\n\
+             @@ -1,5 +0,0 @@\n\
+             diff --git a/logo.png b/logo.png\n\
+             Binary files a/logo.png and b/logo.png differ\n",
+        );
+        assert!(changes.touches("a.rs", 1, 3));
+        assert!(changes.touches("a.rs", 6, 6));
+        assert!(!changes.touches("a.rs", 7, 21));
+        // A deletion after line 22.
+        assert!(changes.touches("a.rs", 22, 22));
+        assert!(!changes.touches("a.rs", 23, 30));
+        assert!(changes.touches("new.md", 1, 1) && !changes.contains_file("old.md"));
+        assert!(!changes.contains_file("gone.rs"));
+        assert!(changes.touches("logo.png", 1000, 1000));
+    }
+
+    #[test]
+    fn rust_spans_cover_docs_attributes_and_body() {
+        let text = "use x;\n\
+                    \n\
+                    /// Docs.\n\
+                    #[inline]\n\
+                    pub fn f() {\n\
+                    \x20   let s = \"}\";\n\
+                    }\n\
+                    \n\
+                    impl T {\n\
+                    \x20   pub fn g(&self) -> u32 {\n\
+                    \x20       1\n\
+                    \x20   }\n\
+                    }\n\
+                    pub const C: u32 = 1;\n";
+        assert_eq!(rust_item_span(text, 5), Some((3, 7)));
+        assert_eq!(rust_item_span(text, 10), Some((10, 12)));
+        assert_eq!(rust_item_span(text, 14), Some((14, 14)));
+        assert_eq!(rust_item_span("fn broken( {\n", 1), None);
+    }
+
+    #[test]
+    fn markdown_spans_follow_headings_paragraphs_and_list_items() {
+        let text = "# Top\n\
+                    \n\
+                    ## A\n\
+                    text\n\
+                    ```\n\
+                    # not a heading\n\
+                    ```\n\
+                    ### A.1\n\
+                    more\n\
+                    ## B\n\
+                    **Lead.** one\n\
+                    two\n\
+                    \n\
+                    - item one\n\
+                    \x20 continued\n\
+                    - item two\n";
+        assert_eq!(markdown_span(text, 3), Some((3, 9)));
+        assert_eq!(markdown_span(text, 8), Some((8, 9)));
+        assert_eq!(markdown_span(text, 1), Some((1, 16)));
+        assert_eq!(markdown_span(text, 11), Some((11, 12)));
+        assert_eq!(markdown_span(text, 14), Some((14, 15)));
+        assert_eq!(markdown_span(text, 99), None);
     }
 
     fn run_git(dir: &Path, args: &[&str]) {
@@ -302,9 +652,11 @@ mod tests {
         run_git(&dir, &["checkout", "-q", "topic"]);
         run_git(&dir, &["stash", "pop", "-q"]);
 
-        let changed = changed_files(&dir, "main").unwrap();
-        assert_eq!(changed, set(&["a.txt", "b.txt"]));
-        let err = changed_files(&dir, "no-such-branch").unwrap_err();
+        let changed = changes(&dir, "main").unwrap();
+        assert!(changed.contains_file("a.txt") && changed.contains_file("b.txt"));
+        assert!(!changed.contains_file("c.txt"));
+        assert!(changed.touches("a.txt", 1, 1));
+        let err = changes(&dir, "no-such-branch").unwrap_err();
         assert!(
             err.starts_with("`git merge-base no-such-branch HEAD` failed"),
             "{err}"

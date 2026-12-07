@@ -58,7 +58,7 @@ pub fn run_lint(options: &LintOptions) -> io::Result<lint::Report> {
     let resolver = resolve::Resolver::new(root, &index, concept_ids);
     lint::lint_concepts(&mut report, &resolver, &concepts, &errors);
     if let Some(base) = &options.base {
-        let changed = stale::changed_files(root, base).map_err(io::Error::other)?;
+        let changed = stale::changes(root, base).map_err(io::Error::other)?;
         let graph = build::build(&resolver, &scan.links, &concepts);
         report
             .findings

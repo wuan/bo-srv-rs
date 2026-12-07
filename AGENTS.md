@@ -43,8 +43,8 @@ row, background vs. interactive queries, JSON-RPC method parameters, and
 settings.
 
 Before committing, run `cargo run -q -p kg -- lint --base origin/main`: a
-`stale-concept` note names each concept whose linked files you changed but
-whose file you did not. Update the concept when what it says no longer holds.
+`stale-concept` note names each concept whose linked items, sections or
+files you changed but whose file you did not. Update the concept when what it says no longer holds.
 
 ## Knowledge graph
 

@@ -14,7 +14,7 @@
 //! | `unknown-field` | warning | a concept file uses a field outside the format |
 //! | `unexpected-ref-kind` | warning | a reference kind does not fit its field (e.g. `doc:` under `specified_by`) |
 //! | `duplicate-ref` | warning | a field lists the same reference twice |
-//! | `stale-concept` | note | with `--base`: files a concept links changed, the concept did not (see [`crate::stale`]) |
+//! | `stale-concept` | note | with `--base`: lines a concept links changed, the concept did not (see [`crate::stale`]) |
 //!
 //! Notes never fail the lint, not even with `--deny-warnings`.
 //!

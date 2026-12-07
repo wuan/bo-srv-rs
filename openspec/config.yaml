@@ -17,7 +17,7 @@ rules:
   tasks:
     - 'For every added or modified scenario, include a task that adds or updates a test carrying #[verifies("<capability>/<scenario-slug>")] for it, and name that test in the task.'
     - 'For every removed requirement or scenario, include a task that deletes or relinks the tests that link to it.'
-    - 'End with a verification task that runs `cargo run -p kg -- lint --deny-warnings` and `openspec validate --change <name> --strict`.'
+    - 'End with a verification task that runs `cargo run -p kg -- lint --deny-warnings` and `openspec validate <name> --strict`.'
 
 # Per-operation guidance (optional)
 # Add advisory guidance for how apply and archive work should be conducted.

@@ -10,8 +10,9 @@ front matter must use the subset below (flat keys, block lists), and every
 reference must resolve. `kg build` extracts them, with the OpenSpec specs,
 changes, decisions and `#[verifies]` tests, into the knowledge graph
 (`target/kg/graph.json`); `kg impact <concept or path>` traverses it.
-`kg lint --base <rev>` notes concepts whose linked files changed since the
-merge-base with `<rev>` while the concept file did not (CI does this on pull
+`kg lint --base <rev>` notes concepts whose links point at lines changed
+since the merge-base with `<rev>` (the item, the section, or for `file:`,
+`bin:` and `cap:` links the whole file) while the concept file did not (CI does this on pull
 requests, as annotations that never fail the build).
 
 ## Files

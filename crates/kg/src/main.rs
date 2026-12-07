@@ -166,9 +166,9 @@ struct LintArgs {
     /// unknown fields). Notes never fail.
     #[arg(long)]
     deny_warnings: bool,
-    /// Also note concepts whose linked files changed since the merge-base
-    /// with this revision (committed or in the working tree) while the
-    /// concept file did not, e.g. `--base origin/main`.
+    /// Also note concepts whose linked items, sections or files changed
+    /// since the merge-base with this revision (committed or in the working
+    /// tree) while the concept file did not, e.g. `--base origin/main`.
     #[arg(long, value_name = "REV")]
     base: Option<String>,
     /// Also print each finding as a GitHub Actions annotation.
