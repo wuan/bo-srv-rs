@@ -781,6 +781,13 @@ impl<M: Metrics> Service<M> {
             to_int(count_threshold),
         )
         else {
+            request.blocked_reason = Some(uncoercible(&[
+                ("minute_length", minute_length),
+                ("grid_base_length", grid_base_length),
+                ("minute_offset", minute_offset),
+                ("region", region),
+                ("count_threshold", count_threshold),
+            ]));
             return Ok(json!({}));
         };
 
@@ -895,6 +902,12 @@ impl<M: Metrics> Service<M> {
             to_int(count_threshold),
         )
         else {
+            request.blocked_reason = Some(uncoercible(&[
+                ("minute_length", minute_length),
+                ("grid_base_length", grid_base_length),
+                ("minute_offset", minute_offset),
+                ("count_threshold", count_threshold),
+            ]));
             return Ok(json!({}));
         };
 
@@ -992,6 +1005,15 @@ impl<M: Metrics> Service<M> {
             to_int(data_area),
         )
         else {
+            request.blocked_reason = Some(uncoercible(&[
+                ("x", x),
+                ("y", y),
+                ("grid_base_length", grid_base_length),
+                ("minute_length", minute_length),
+                ("minute_offset", minute_offset),
+                ("count_threshold", count_threshold),
+                ("data_area", data_area),
+            ]));
             return Ok(json!({}));
         };
 
@@ -1082,6 +1104,11 @@ impl<M: Metrics> Service<M> {
             to_int(minute_offset),
             to_int(interval_count),
         ) else {
+            request.blocked_reason = Some(uncoercible(&[
+                ("minute_length", minute_length),
+                ("minute_offset", minute_offset),
+                ("interval_count", interval_count),
+            ]));
             return Ok(json!({}));
         };
 
@@ -1164,6 +1191,14 @@ impl<M: Metrics> Service<M> {
             to_int(interval_count),
         )
         else {
+            request.blocked_reason = Some(uncoercible(&[
+                ("x", x),
+                ("y", y),
+                ("minute_length", minute_length),
+                ("minute_offset", minute_offset),
+                ("data_area", data_area),
+                ("interval_count", interval_count),
+            ]));
             return Ok(json!({}));
         };
 
@@ -1264,6 +1299,15 @@ fn force_range(lower_limit: i64, value: i64, upper_limit: i64) -> i64 {
 /// is observable.
 fn round_max_5(data_area: i64) -> i64 {
     i64::max(5, data_area)
+}
+
+/// The `BLOCKED` reason for a data request whose arguments do not all coerce
+/// to integers ([`to_int`]): the first such argument, by name and JSON value.
+fn uncoercible(args: &[(&str, &Value)]) -> String {
+    match args.iter().find(|(_, value)| to_int(value).is_none()) {
+        Some((name, value)) => format!("{name} is not an integer: {value}"),
+        None => "arguments are not integers".to_string(),
+    }
 }
 
 /// `base.Blitzortung.__to_int`: Python `int()` semantics — booleans coerce to
@@ -2710,6 +2754,23 @@ mod tests {
             )
             .await;
         assert_eq!(response.unwrap(), json!({}));
+        assert_eq!(
+            req.blocked_reason.as_deref(),
+            Some(r#"minute_length is not an integer: "x""#)
+        );
+    }
+
+    /// The blocked reason names the first argument that does not coerce.
+    #[test]
+    fn uncoercible_names_the_first_failing_argument() {
+        assert_eq!(
+            uncoercible(&[("a", &json!(1)), ("b", &json!([1])), ("c", &json!("x"))]),
+            "b is not an integer: [1]"
+        );
+        assert_eq!(
+            uncoercible(&[("a", &json!(1))]),
+            "arguments are not integers"
+        );
     }
 
     // -- cluster methods ----------------------------------------------------
@@ -2981,5 +3042,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response, json!({}));
+        assert_eq!(
+            req.blocked_reason.as_deref(),
+            Some(r#"minute_length is not an integer: "x""#)
+        );
     }
 }

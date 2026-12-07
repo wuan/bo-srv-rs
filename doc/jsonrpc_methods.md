@@ -90,16 +90,16 @@ object keyed by parameter name:
 - Named arguments map by name; unknown names are ignored and missing optional
   names take their defaults.
 - Positional values beyond the method's parameter list are ignored.
-- An argument that is *present* as `null` is passed through and does **not**
-  take the default; for a data method it then fails the coercion (see
-  [Validation rules](#validation-rules)), so the method returns `{}`.
+- An **optional** argument that is *present* as `null` is treated like an
+  omitted one and takes its default.
 - A **missing required** argument (neither present positionally nor by name)
   raises the Python `TypeError` analogue and is answered with the generic
   `FAILURE` code `8002` and the message
   `missing 1 required positional argument: '<name>'`.
 - A required argument that is **present but `null`** is *not* a fault.  It
-  reaches the service's integer coercion, which rejects it and returns the
-  blocked `{}` result (see [Validation rules](#validation-rules)).
+  reaches the service's integer coercion, which rejects it: the result is `{}`
+  and the request is logged as `BLOCKED` (see
+  [Validation rules](#validation-rules)).
 - Any other `params` type (a number, string, ...) is answered with
   `-32602 Invalid params: expected an array or object` as a bare pre-1.0 fault.
 
@@ -160,9 +160,8 @@ the **unclamped** value and then clamped to the endpoint minimum:
 - Global endpoint: minimum `25000`.
 
 Valid sizes are `5000, 10000, 25000, 50000, 100000`; any other value blocks the
-request (see [Validation rules](#validation-rules)).  Defaults to `10000`
-everywhere, which is below the global endpoint's minimum: omitting
-`grid_base_length` on `get_global_strikes_grid` therefore blocks the request.
+request (see [Validation rules](#validation-rules)).  Defaults to `10000`,
+except on `get_global_strikes_grid`, where it defaults to its minimum `25000`.
 The requested (pre-clamp) value is what the usage log records.
 
 ### `region`
@@ -266,11 +265,12 @@ Before a data request reaches the grid/cluster producer,
    - booleans → `1`/`0`;
    - floats truncate toward zero;
    - strings are parsed as integers (surrounding whitespace is ignored);
-   - anything else — including `null` — fails the coercion.
+   - anything else — including `null` for a required argument — fails the
+     coercion.
 
    If **any** argument fails the coercion, the method returns the empty object
-   `{}` (not a fault).  Unlike the checks below, this is not logged as a
-   `BLOCKED` access line.
+   `{}` (not a fault) and logs a `BLOCKED` access line naming the first such
+   argument (`minute_length is not an integer: "x"`).
 
 2. **`is_forbidden` client checks.** A request is blocked (returns `{}` and logs
    a `BLOCKED` access line) when any of the following holds:
@@ -326,7 +326,7 @@ result shape; blocked results are computed on the fast path and are not cached.
 | [`get_strikes`](#get_strikes) | `minute_length` | `id_or_offset` (`0`) | `null` |
 | [`get_strikes_grid`](#get_strikes_grid) | `minute_length` | `grid_base_length` (`10000`), `minute_offset` (`0`), `region` (`1`), `count_threshold` (`0`) | [grid object](#grid-object) |
 | [`get_strikes_raster` / `get_strokes_raster`](#get_strikes_grid) | `minute_length` | `grid_base_length` (`10000`), `minute_offset` (`0`), `region` (`1`), `count_threshold` (ignored) | [grid object](#grid-object) |
-| [`get_global_strikes_grid`](#get_global_strikes_grid) | `minute_length` | `grid_base_length` (`10000`), `minute_offset` (`0`), `count_threshold` (`0`) | [grid object](#grid-object) |
+| [`get_global_strikes_grid`](#get_global_strikes_grid) | `minute_length` | `grid_base_length` (`25000`), `minute_offset` (`0`), `count_threshold` (`0`) | [grid object](#grid-object) |
 | [`get_local_strikes_grid`](#get_local_strikes_grid) | `x`, `y` | `grid_base_length` (`10000`), `minute_length` (`60`), `minute_offset` (`0`), `count_threshold` (`0`), `data_area` (`5`) | [grid object](#grid-object) |
 | [`get_global_clusters`](#get_global_clusters) | `minute_length` | `minute_offset` (`0`), `interval_count` (`1`) | [cluster object](#cluster-object) |
 | [`get_local_clusters`](#get_local_clusters) | `x`, `y` | `minute_length` (`60`), `minute_offset` (`0`), `data_area` (`5`), `interval_count` (`1`) | [cluster object](#cluster-object) |
@@ -412,7 +412,7 @@ global y-axis convention (`ry = -ry - 1`).
 | # | Name | Required | Type | Default | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | 1 | `minute_length` | yes | integer | — | Window length in minutes (clamped to `[0, 1440]`, `0` → `60`). |
-| 2 | `grid_base_length` | no | integer | `10000` | Cell size / grid baseline in metres (≥ **25000**, valid sizes only). |
+| 2 | `grid_base_length` | no | integer | `25000` | Cell size / grid baseline in metres (≥ **25000**, valid sizes only). |
 | 3 | `minute_offset` | no | integer | `0` | Window offset in minutes (clamped). |
 | 4 | `count_threshold` | no | integer | `0` | Keep cells with `count(*) > n` (≥ 0). |
 

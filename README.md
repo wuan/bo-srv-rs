@@ -234,8 +234,8 @@ WARN  blitzortung_srv::transport] nope([]) fault -32601 "function nope not found
 
 * Success and faults are `INFO`; a fault carries the JSON-RPC code/message.
 * Rejected data requests log an explicit `BLOCKED` line at `WARN` with the
-  reason (blocked IP, invalid user agent, bad content type, referer, or an
-  out-of-range grid baseline).
+  reason (blocked IP, invalid user agent, bad content type, referer, an
+  out-of-range grid baseline, or an argument that is not an integer).
 * Request **bodies/credentials are never logged**; only the method, id, and a
   params summary truncated to 160 characters.
 
@@ -638,7 +638,7 @@ shape, with worked request/response examples — is in
 | `check` | `()` | `{"count": n}` |
 | `get_strikes` | `(minute_length, id_or_offset = 0)` | `null` (blocked, log-only) |
 | `get_strikes_grid` / `get_strikes_raster` / `get_strokes_raster` | `(minute_length, grid_base_length = 10000, minute_offset = 0, region = 1, count_threshold = 0)` | grid object |
-| `get_global_strikes_grid` | `(minute_length, grid_base_length = 10000, minute_offset = 0, count_threshold = 0)` | grid object |
+| `get_global_strikes_grid` | `(minute_length, grid_base_length = 25000, minute_offset = 0, count_threshold = 0)` | grid object |
 | `get_local_strikes_grid` | `(x, y, grid_base_length = 10000, minute_length = 60, minute_offset = 0, count_threshold = 0, data_area = 5)` | grid object |
 | `get_global_clusters` | `(minute_length, minute_offset = 0, interval_count = 1)` | cluster object |
 | `get_local_clusters` | `(x, y, minute_length = 60, minute_offset = 0, data_area = 5, interval_count = 1)` | cluster object |
@@ -692,7 +692,9 @@ histogram bins (empty when `minute_length <= 10`).
 ### Validation (base.py order)
 
 - `__to_int` coercion: booleans → 1/0, floats truncate, strings parse,
-  anything else (incl. `null`) → blocked request (`{}` result).
+  anything else (incl. `null` for a required argument) → blocked request
+  (`{}` result, logged as `BLOCKED`). An optional argument sent as `null`
+  takes its default.
 - `is_forbidden`: blocked client IP, user agent not a versioned first-party
   client (`bo-android-<int>` or `bo-ios-<int>`),
   content type ≠ `text/json`, non-empty referer, `grid_base_length` below the
