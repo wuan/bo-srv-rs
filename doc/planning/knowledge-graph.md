@@ -25,6 +25,16 @@ Constraints given up front:
 > comments stay as history. Python-related findings in §1 and §7 are kept as
 > the record of what was analysed at the time.
 
+> **Decision (2026-12-04): CLI, no MCP server.** Agents reach the graph
+> through the `kg` CLI, documented in `AGENTS.md`, not through an MCP server.
+> Every agent used on this repository has a shell; the index rebuilds in well
+> under a second, so a long-running process keeps nothing warm worth keeping;
+> and a CLI is usable from CI and by humans, testable without a client, and
+> costs no tool definitions in every session's context. MCP is reconsidered
+> only if E4 shows that agents do not use the CLI, or a client without a shell
+> needs access. The "probably via an MCP server" constraint above is kept as
+> the record of the starting point; §5, §6.2 and §9 are updated.
+
 ---
 
 ## 1. Problem: what do agents actually struggle with here?
@@ -75,7 +85,7 @@ fails. §7 turns these questions into a measurable evaluation.
 3. **Links are checked.** A dangling reference is a lint error, in CI as well as for agents. Validation alone may justify the effort even before any agent uses the graph.
 4. **Build on OpenSpec, don't compete with it.** OpenSpec already provides capabilities, requirements, scenarios and changes in structured Markdown. The graph indexes and connects them; it does not introduce a second spec format.
 5. **Agents get high-level tools first, raw queries second.** Fixed tools (`impact`, `trace`, `context`) are predictable and token-efficient. A raw query escape hatch is for exploration.
-6. **Writes go to text.** When an agent records new knowledge (a decision, a link), it edits the structured text files. The index is then rebuilt. The MCP server never mutates the DB as the source of truth.
+6. **Writes go to text.** When an agent records new knowledge (a decision, a link), it edits the structured text files. The index is then rebuilt. The CLI never mutates the DB as the source of truth.
 7. **Keep it out of the product.** The tooling must not add dependencies (especially C++ build dependencies) to the `blitzortung-srv` crate. It is a separate crate, a separate workspace member, or a separate repository.
 
 ---
@@ -288,10 +298,12 @@ Open points:
  structured text (git)                     derived (gitignored)
  ─────────────────────                     ────────────────────
  openspec/**  doc/**  README.md ─┐
- kg/** (authored)                ├─► extractors ─► graph model ─► embedded graph DB ─► MCP server (stdio)
- src/**  tests/**  Cargo.toml   ─┤      │              │                (index)              ▲
- git history                    ─┘      │              └─► lint report (CI)                  │
-                                        └─► CLI: `kg build | lint | query | impact | trace` ─┘
+ kg/** (authored)                ├─► extractors ─► graph model ─► index (file or embedded DB)
+ src/**  tests/**  Cargo.toml   ─┤                     │                      ▲
+ git history                    ─┘                     ├─► lint report (CI)   │
+                                                       └─► CLI: `kg build | lint | search | node | context | impact | trace | gaps | query`
+                                                                 ▲
+                                                 agents (Bash), CI, humans
 ```
 
 Components:
@@ -299,29 +311,32 @@ Components:
 - **Extractors** (one per source type): OpenSpec Markdown (heading structure), Markdown docs (headings and backtick identifiers), Rust code, `kg/` front matter, git log. Each emits nodes and edges with provenance.
 - **Rust code extraction** options: `syn` (pure Rust, file-level, no type resolution; enough for modules, items, tests and attributes), **rust-analyzer SCIP export** (`rust-analyzer scip .`: precise symbols and references, heavier), or tree-sitter (language-agnostic, which matters if the tool is reused for the Python repository). Proposal: `syn` first, and SCIP only if `CALLS` edges turn out to matter.
 - **Graph model + linter**: resolves references, reports dangling links, and reports gap queries (§1, Q5/Q6). It runs in CI and as `kg lint`.
-- **CLI first, MCP second.** Every MCP tool is a thin wrapper over a CLI subcommand. Benefits: usable from CI, from Bash by any agent, debuggable by humans, and testable without an MCP client.
-- **Freshness**: the corpus is small, so a full rebuild should take well under a second (to verify). The MCP server checks file mtimes / `git status` before each query and rebuilds when anything changed. No watcher daemon.
+- **CLI only** (decision at the top). Agents call `kg` through their shell, as `AGENTS.md` already tells them to do for `kg impact`. The same commands run in CI, are debuggable by humans, and are tested like any other library code.
+- **Freshness**: the corpus is small, so a full rebuild should take well under a second (to verify). Each command compares source mtimes / `git status` with the index and rebuilds it when anything changed. No watcher daemon, no long-running process.
+- **Startup cost**: `cargo run -p kg` checks the build on every call. Document `cargo install --path crates/kg` (or a wrapper script) for frequent use.
 
-### 5.1 MCP tool surface (draft)
+### 5.1 CLI surface (draft)
 
-| Tool | Purpose | Answers |
+| Command | Purpose | Answers |
 | --- | --- | --- |
-| `kg_search(text, types?)` | find nodes by name or full text | entry point |
-| `kg_node(id)` | node + prose body + direct edges with provenance | Q2 |
-| `kg_context(id, depth=2)` | curated neighbourhood for planning (requirements, decisions, code, tests, docs) | Q2, Q3 |
-| `kg_impact(id \| path)` | reverse traversal: what depends on / co-changes with this | Q1 |
-| `kg_trace(id)` | requirement ↔ scenario ↔ test ↔ code chain | Q4 |
-| `kg_gaps(kind)` | untested scenarios, dangling refs | Q5, Q6 |
-| `kg_query(q)` | raw query in the DB's language (read-only) | exploration |
-| `kg_propose_link(from, rel, to, why)` | returns the *text edit* to make (front matter or `#[verifies]` attribute); does not write the DB | principle 6 |
+| `kg search <text> [--type …]` | find nodes by name or full text | entry point |
+| `kg node <id>` | node + prose body + direct edges with provenance | Q2 |
+| `kg context <id> [--depth 2]` | curated neighbourhood for planning (requirements, decisions, code, tests, docs) | Q2, Q3 |
+| `kg impact <id \| path>` | reverse traversal: what depends on / co-changes with this (exists) | Q1 |
+| `kg trace <id>` | requirement ↔ scenario ↔ test ↔ code chain | Q4 |
+| `kg gaps [kind]` | untested scenarios, dangling refs (today part of `kg lint`) | Q5, Q6 |
+| `kg query <q>` | raw read-only query in the index's language | exploration |
+| `kg propose-link <from> <rel> <to>` | prints the *text edit* to make (front matter or `#[verifies]` attribute); does not write the index | principle 6 |
 
 Output should be compact, ID-addressed, with file:line references, so that
-agents can jump to `Read` directly and token cost stays low.
+agents can jump to `Read` directly and token cost stays low. Every command
+also takes `--json` for scripts.
 
-Alternative to MCP: a Claude Code **skill** that documents the CLI and lets
-the agent call it via Bash. This is cheaper to build and works without an MCP
-config. MCP wins when several different agents or clients should share the
-tool. The CLI-first design keeps both open.
+If the backend is SQLite, `kg query` may not need to exist: with the schema
+documented in `kg/README.md`, agents can run `sqlite3` on the index directly.
+
+Commands are documented in `AGENTS.md` (one short section). A Claude Code
+skill is an option if that section grows too long for always-loaded context.
 
 ---
 
@@ -347,10 +362,13 @@ weight, maintenance outlook, and licence.
 Proposal: build the extractors against a small **internal graph model**
 (in-memory). The DB backend is a sink behind a trait. Prototype with
 `petgraph`/in-memory for the fixed tools, then add **LadybugDB** as the
-primary backend for `kg_query` (Cypher), with **SQLite** as the fallback if
+primary backend for `kg query` (Cypher), with **SQLite** as the fallback if
 the `lbug` build weight or stability is a problem. Experiment E3 decides.
 
-### 6.2 MCP server
+### 6.2 MCP server (deferred)
+
+Not built (decision at the top). If E4 or a shell-less client brings it back,
+it would be a thin wrapper over the CLI commands of §5.1:
 
 - The official Rust SDK `rmcp` (modelcontextprotocol/rust-sdk) with stdio transport. Tokio-based, which matches this project's stack.
 - Registered per project in `.mcp.json`, so every contributor's Claude Code picks it up.
@@ -378,7 +396,7 @@ repository for a day. If its code layer is good, the custom tool can skip
 | E1 | Hand-write the graph for **one** past change (`servicelog-query-type`) as `kg/` files plus `#[verifies]` attributes | Is the schema expressive enough? How much authoring is needed vs. extractable? | Q1 and Q4 answerable from the hand-built data; % of edges that were extractable |
 | E2 | Extractor prototype (OpenSpec + backtick refs + `syn` + Python-path comments) with an in-memory graph and `kg lint` | What is the precision of extracted `MENTIONS`/`PORTED_FROM` edges? How many dangling refs exist today? | Lint report on the current repo; precision of extracted links ≥ ~90% on a sample |
 | E3 | Load the same graph into LadybugDB and into SQLite | Build time and weight, binary size, ergonomics of Cypher vs. SQL for the 6 target queries; can agents write correct ad-hoc queries? | Decision on backend |
-| E4 | **A/B with agents**: replay 3–5 historical tasks (the three archived OpenSpec changes plus 1–2 others) with and without the MCP server | Does it help? Measure: files missed (vs. the actual diff), tool calls, tokens, wall time, correctness of the plan | Measurable improvement on impact/coverage questions, otherwise stop or shrink scope |
+| E4 | **A/B with agents**: replay 3–5 historical tasks (the three archived OpenSpec changes plus 1–2 others) with and without the `kg` CLI (baseline: `AGENTS.md` without the `kg` section) | Does it help? Measure: files missed (vs. the actual diff), tool calls, tokens, wall time, correctness of the plan | Measurable improvement on impact/coverage questions, otherwise stop or shrink scope |
 | E5 | Bootstrapping `VERIFIES`: LLM-proposed scenario→test links for existing tests | Effort and precision of the bootstrap | Reviewed PR with links for all current scenarios |
 
 E4 is the decisive experiment. Since the archived changes record exactly which
@@ -563,7 +581,7 @@ Risks:
 - **Over-engineering for a repo this size.** At ~26k LOC, grep plus a good `CLAUDE.md` may get most of the way. E4 must show a real benefit before investing beyond E2. Note that E2 (the linter) delivers value even without agents.
 - **Build weight of the DB**: LadybugDB's C++ core is a heavy build. It is isolated by principle 7 and the backend trait.
 - **Fork maturity**: LadybugDB is a young community fork. This is mitigated because the index is disposable and a SQLite fallback exists.
-- **Token cost**: a verbose `kg_context` can cost more tokens than targeted reads. Outputs need budgets and truncation.
+- **Token cost**: a verbose `kg context` can cost more tokens than targeted reads. Outputs need budgets and truncation.
 
 Also missing today, independent of the graph: the repository has **no
 `CLAUDE.md`/`AGENTS.md`**. A short one (build/test commands, OpenSpec
@@ -579,9 +597,9 @@ E4 should compare against it, not against nothing.
 | 0 | `CLAUDE.md` baseline; E0 (off-the-shelf code graph trial). **Done:** the baseline as a tool-agnostic `AGENTS.md` (Claude Code reads it when no `CLAUDE.md` exists), plus `openspec/config.yaml` task rules that keep `#[verifies]` links complete. **Done:** E0 (§7.1): the code layer is covered off the shelf, the intent layer is not | — |
 | 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3 and Q6 are partial and need Phase 2 work (git extractor, `cargo doc` broken-link check); Q5 is answered by `kg lint` now that its Python half is dropped. ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
 | 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). Concepts for JSON-RPC method parameters and settings (§7.3: nothing derivable without OpenSpec coverage or a code graph); `cargo doc` broken-link check in CI. OpenSpec capabilities `rpc-parameters` and `settings`, all 66 scenarios linked. **Open:** a code-graph source for `consumed_by`; the six behaviours left unspecified (follow-up changes); further extractors (backtick refs, `tasks.md` paths, git co-change) and the in-memory graph | lint is green and useful on its own |
-| 3 | DB backend spike (E3) + MCP server (`rmcp`, stdio) with the tools from §5.1 | backend decision |
-| 4 | Agent A/B evaluation (E4) | go / shrink / stop |
-| 5 | Workflow integration: OpenSpec rules, `kg_propose_link`, reuse for other repos | — |
+| 3 | CLI commands from §5.1 on the in-memory graph, documented in `AGENTS.md` (no MCP server, decision at the top) | Q1–Q6 answerable from the CLI |
+| 4 | Agent A/B evaluation (E4) with the CLI | go / shrink / stop |
+| 5 | Only on "go": DB backend spike (E3) if agents need ad-hoc queries; workflow integration: OpenSpec rules, `kg propose-link`, reuse for other repos | backend decision |
 
 ---
 
