@@ -42,6 +42,10 @@ decisions) and the rules that go with it. Concepts so far: the servicelog
 row, background vs. interactive queries, JSON-RPC method parameters, and
 settings.
 
+Before committing, run `cargo run -q -p kg -- lint --base origin/main`: a
+`stale-concept` note names each concept whose linked files you changed but
+whose file you did not. Update the concept when what it says no longer holds.
+
 ## Knowledge graph
 
 `kg` links specs, tests, changes, decisions, concepts and the code concepts
