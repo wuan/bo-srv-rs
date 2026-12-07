@@ -12,7 +12,7 @@ proc-macro = true
 [dependencies]
 spec-model = { path = "../spec-model" }
 # syn 2 with `full` is already in the dependency tree (serde/clap/tokio derives).
-syn = { version = "2", features = ["full"] }
+syn = { version = "3", features = ["full"] }
 quote = "1"
 proc-macro2 = "1"
 

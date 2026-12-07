@@ -97,7 +97,7 @@ maxminddb = "0.33"
 # come from `geo`; the hierarchical single-linkage agglomeration is implemented
 # directly in `src/clustering/`, so no native `fastcluster`/`scipy` dependency is
 # needed.
-geo = "0.33"
+geo = "0.34"
 
 # Geodesic polygon area (WGS84) for `StrikeCluster.area`, replacing the Python
 # `geographiclib.PolygonArea`.  Pure Rust, no native dependency.
