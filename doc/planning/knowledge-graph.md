@@ -563,6 +563,34 @@ Findings:
 3. **Writing a concept is also a review.** It surfaced that out-of-range times are silently clamped (`TimeConstraint::enforce`), that extra positional values are ignored, and that the README's config-file docs had no heading of their own (they sat under "LSP framing mode"; now `### Configuration`).
 4. **The `cargo doc` broken-link check is cheap and works.** Making broken intra-doc links an error (now a CI step) found two ambiguous module links (`pdist`, `aggregate`) and the unqualified `NoopMetrics` link. All three are fixed.
 
+### 7.4 E4 pilot: agent A/B on two archived changes (2026-12-07)
+
+Setup:
+
+- **Tasks:** the archived changes `servicelog-query-type` (T1, ground truth `f60ce37`, 14 files) and `allow-ios-user-agent` (T2, `b0d215b`, 7 files). The change before them, `merge-overlapping-same-timestamp-clusters`, predates `openspec/`, so `kg` cannot run on its parent and it was left out.
+- **Replay:** one detached worktree per task and arm, at the commit before the change, so the answer is not in the code. Both arms had the same project instructions (`AGENTS.md` without the `kg` sections, adapted to the old tree). Arm B also had the two `kg` sections, the release `kg` binary built from `1755d94`, and `kg/concepts/` copied from HEAD.
+- **Prompt:** the proposal's *Why* and *What Changes* sections; the *Impact* section was withheld because it lists files. The deliverable was the list of files to edit (excluding `openspec/`), with a reason for each. Agents had to stay inside their worktree and stay out of git history.
+- **Agents:** read-only Explore agents, "very thorough", one run per task and arm.
+- **Scoring:** against the non-OpenSpec files of each change's commit.
+- **De-leaking the concepts:** the concepts were written later, partly from T1's diff. For arm B, every reference that does not resolve in the old tree was removed mechanically (spec IDs, the change's decisions, capabilities): 11 to 14 per tree. Prose about the changes' own features was rewritten by hand: cluster rows, `query_type`, 15 fields, platform/version, the compatibility sentence, and the grid-only background rule. Code references all still resolved.
+
+| Task | Arm | Recall | Precision | Tool calls | Tokens | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | A (no `kg`) | 11/14 | 11/11 | 14 | 57k | 82 s |
+| T1 | B (`kg`) | 10/14 | 10/10 (12 with the two concept files it also proposed) | 13 | 79k | 81 s |
+| T2 | A | 6/7 | 6/7 | 7 | 37k | 52 s |
+| T2 | B | 6/7 | 6/7 | 6 | 40k | 47 s |
+
+Findings:
+
+1. **No measurable benefit for file discovery.** T2 was identical in both arms: same list, same miss (`src/stats/tests.rs`, where the commit only added an optional test), same defensible extra (a doc comment in `src/stats/mod.rs`). On T1, arm B missed one file more, and used ~40% more tokens.
+2. **Arm B's extra miss on T1 was a setup error.** De-leaking dropped `src/map/svg.rs` from `fixtures_in` after a check for literal tab characters. The fixture `ISSUE_SAMPLE` writes them as `\t` escapes, so the link was right before the change. Arm A found that fixture by reading the code.
+3. **Both arms missed the same three T1 files.** `src/map/ascii.rs`, `src/bin/bo-servicelog-stats.rs` and `doc/jsonrpc_methods.md` changed because of a design decision ("cluster queries are always interactive") and documentation the change chose to add. Neither is asked for by the task text. Files implied only by decisions made during the change are a limit for any file-prediction task, with or without `kg`.
+4. **Where `kg` helped, qualitatively:** arm B took the background rule from `con:background-query` and named the trap the real change resolved (a local cluster request with `interval_count = 1` logs `minute_length = 10` and would count as background). It also proposed updating both concepts, which is the maintenance behaviour the workflow needs. Arm A reached most of the same point from the code.
+5. **The pilot is weak evidence:** n = 1 per cell; detailed task texts (*What Changes* almost enumerates the edits) and thorough agents leave little headroom, with the baseline already at 79–86% recall; the old trees have no `#[verifies]` links, so test traceability, the largest part of the graph, was absent; T1's concept is derived from the same diff.
+
+Decision: **shrink**. More extractors, a code-graph source and a DB backend wait until a better E4 shows a benefit. Concretely, that means vaguer, cross-cutting task texts (one sentence, e.g. "also log cluster requests"), at least three runs per cell, trees with `#[verifies]` links (changes after #94), and de-leaking checked with `kg lint` *and* by grepping for the escaped forms. `kg lint` (CI), the concept notes, and `kg trace`/`kg gaps` keep their value independent of this result; they did not need E4 to justify them.
+
 ---
 
 ## 8. Open questions and risks
@@ -599,7 +627,7 @@ E4 should compare against it, not against nothing.
 | 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3 and Q6 are partial and need Phase 2 work (git extractor, `cargo doc` broken-link check); Q5 is answered by `kg lint` now that its Python half is dropped. ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
 | 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). Concepts for JSON-RPC method parameters and settings (§7.3: nothing derivable without OpenSpec coverage or a code graph); `cargo doc` broken-link check in CI. OpenSpec capabilities `rpc-parameters` and `settings`, all 66 scenarios linked. **Open:** a code-graph source for `consumed_by`; the six behaviours left unspecified (follow-up changes); further extractors (backtick refs, `tasks.md` paths, git co-change). **Done (2026-12-06):** the in-memory graph (`crates/kg/src/graph.rs`, extractors in `build.rs`): nodes and edges with provenance (extractor, file, line), `kg build` writes it to `target/kg/graph.json` (269 nodes, 405 edges, no dangling edges on this repo; under a second in a debug build, so commands build it in memory and the file is only an export). `kg impact` traverses the graph, with output identical to before on all four concepts; `kg lint` still checks the sources directly, since its checks are about the text, not the graph | lint is green and useful on its own |
 | 3 | CLI commands from §5.1 on the in-memory graph, documented in `AGENTS.md` (no MCP server, decision at the top). **Done (2026-12-07):** `kg node`, `kg trace`, `kg gaps`, `kg search`, `--json` on every query command and on `kg impact`, and a `Knowledge graph` section in `AGENTS.md`; the graph gained an incoming-edge index and a change status (`active`/`archived`). **Open:** `kg context` (a bounded neighbourhood with an output budget; `kg impact` covers concepts meanwhile), `kg query` (only with a DB backend), `kg propose-link` (Phase 5) | Q1–Q6 answerable from the CLI |
-| 4 | Agent A/B evaluation (E4) with the CLI | go / shrink / stop |
+| 4 | Agent A/B evaluation (E4) with the CLI. **Pilot done (2026-12-07, §7.4):** two archived changes, one run per arm; no measurable benefit for file discovery (T1 11/14 vs. 10/14, T2 6/7 vs. 6/7), qualitative help from concept prose. Result: **shrink**: no new extractors or DB until a better-designed E4 (vaguer tasks, ≥ 3 runs per cell, trees with `#[verifies]` links) shows a benefit | go / shrink / stop |
 | 5 | Only on "go": DB backend spike (E3) if agents need ad-hoc queries; workflow integration: OpenSpec rules, `kg propose-link`, reuse for other repos | backend decision |
 
 ---
