@@ -38,8 +38,9 @@ pub fn connect_postgres(
 /// The Python importers (`cli/imprt.py`, `cli/imprt_websocket.py`,
 /// `cli/update.py`) each open a `statsd.StatsClient('localhost', 8125,
 /// prefix='org.blitzortung.import')`.  This mirrors that: the receiver comes
-/// from the `[statsd]`/`BO_STATSD_*` configuration (`host`, `port`) but always
-/// uses the importer prefix unless one is configured explicitly.  When the
+/// from the `[statsd]`/`BO_STATSD_*` configuration (`host`, `port`), and the
+/// prefix is the configured one plus `.import`
+/// ([`Config::import_statsd_prefix`](crate::config::Config::import_statsd_prefix)).  When the
 /// socket cannot be set up the tools fall back to [`NoopMetrics`] so a missing
 /// metrics daemon can never prevent an import.
 ///
@@ -47,18 +48,12 @@ pub fn connect_postgres(
 pub fn build_import_metrics(
     config: &crate::config::Config,
 ) -> std::sync::Arc<dyn crate::metrics::Metrics> {
-    use crate::metrics::{NoopMetrics, StatsDMetrics, IMPORT_STATSD_PREFIX};
+    use crate::metrics::{NoopMetrics, StatsDMetrics};
 
     let (host, port) = config.statsd_address();
-    // The importer prefix is the default; an explicit `[statsd] prefix`/env
-    // override (i.e. anything other than the service default) is honoured.
-    let prefix = if config.statsd_prefix == crate::metrics::DEFAULT_STATSD_PREFIX {
-        IMPORT_STATSD_PREFIX
-    } else {
-        &config.statsd_prefix
-    };
+    let prefix = config.import_statsd_prefix();
 
-    match StatsDMetrics::with_address_and_prefix(host, port, prefix) {
+    match StatsDMetrics::with_address_and_prefix(host, port, prefix.clone()) {
         Ok(metrics) => {
             log::info!(
                 "sending StatsD metrics to {} with prefix {:?}",
@@ -560,8 +555,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// The importer sink uses `org.blitzortung.import` by default and honours
-    /// an explicitly configured prefix.
+    /// The importer sink uses `org.blitzortung.import` by default.
     #[verifies("settings/importers-default-to-the-import-prefix")]
     #[test]
     fn build_import_metrics_uses_import_prefix_by_default() {
@@ -587,7 +581,7 @@ mod tests {
         );
     }
 
-    /// An explicitly configured `[statsd] prefix` is passed through unchanged.
+    /// An explicitly configured `[statsd] prefix` gets `.import` appended.
     #[verifies("settings/a-configured-prefix-is-used-by-importers")]
     #[test]
     fn build_import_metrics_honours_configured_prefix() {
@@ -600,7 +594,7 @@ mod tests {
         let config = crate::config::Config {
             statsd_host: "127.0.0.1".into(),
             statsd_port: port,
-            statsd_prefix: "my.import".into(),
+            statsd_prefix: "my.prefix".into(),
             ..crate::config::Config::default()
         };
         let metrics = build_import_metrics(&config);
@@ -610,7 +604,7 @@ mod tests {
         let (len, _) = receiver.recv_from(&mut buffer).unwrap();
         assert_eq!(
             String::from_utf8(buffer[..len].to_vec()).unwrap(),
-            "my.import.strikes.imported:3|g"
+            "my.prefix.import.strikes.imported:3|g"
         );
     }
 

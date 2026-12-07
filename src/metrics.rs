@@ -396,11 +396,26 @@ impl Metrics for std::sync::Arc<dyn Metrics> {
 /// Default StatsD receiver address (`StatsClient('localhost', 8125)`).
 pub const DEFAULT_STATSD_HOST: &str = "localhost";
 pub const DEFAULT_STATSD_PORT: u16 = 8125;
-/// `StatsClient(..., prefix='org.blitzortung.service')`.
-pub const DEFAULT_STATSD_PREFIX: &str = "org.blitzortung.service";
-/// `StatsClient(..., prefix='org.blitzortung.import')`: the prefix used by the
-/// importer CLIs (`cli/imprt.py`, `cli/imprt_websocket.py`, `cli/update.py`).
-pub const IMPORT_STATSD_PREFIX: &str = "org.blitzortung.import";
+/// The default configured StatsD prefix (`[statsd] prefix`). Each tool
+/// appends its own name to it, see [`tool_prefix`].
+pub const DEFAULT_STATSD_PREFIX: &str = "org.blitzortung";
+/// Appended by the service: `StatsClient(..., prefix='org.blitzortung.service')`.
+pub const SERVICE_METRICS: &str = "service";
+/// Appended by the importer CLIs and `bo-cluster --metrics`:
+/// `StatsClient(..., prefix='org.blitzortung.import')` in `cli/imprt.py`,
+/// `cli/imprt_websocket.py` and `cli/update.py`.
+pub const IMPORT_METRICS: &str = "import";
+
+/// The metric prefix of one tool: the configured `prefix`, a dot and the
+/// tool name (`org.blitzortung` + `service` -> `org.blitzortung.service`).
+/// An empty configured prefix leaves only the tool name.
+pub fn tool_prefix(prefix: &str, tool: &str) -> String {
+    if prefix.is_empty() {
+        tool.to_string()
+    } else {
+        format!("{prefix}.{tool}")
+    }
+}
 
 /// Render a float the way StatsD strings are written by the Python
 /// `statsd` client: no exponent for ordinary values, and no trailing `.0`.
@@ -434,7 +449,11 @@ impl StatsDMetrics {
 
     /// Connect to a specific receiver, resolving `host:port` synchronously.
     pub fn with_address(host: &str, port: u16) -> std::io::Result<Self> {
-        Self::with_address_and_prefix(host, port, DEFAULT_STATSD_PREFIX)
+        Self::with_address_and_prefix(
+            host,
+            port,
+            tool_prefix(DEFAULT_STATSD_PREFIX, SERVICE_METRICS),
+        )
     }
 
     /// Connect to a receiver with an explicit metric prefix.
@@ -773,9 +792,12 @@ mod tests {
             .unwrap();
         let port = receiver.local_addr().unwrap().port();
 
-        let metrics =
-            StatsDMetrics::with_address_and_prefix("127.0.0.1", port, IMPORT_STATSD_PREFIX)
-                .unwrap();
+        let metrics = StatsDMetrics::with_address_and_prefix(
+            "127.0.0.1",
+            port,
+            tool_prefix(DEFAULT_STATSD_PREFIX, IMPORT_METRICS),
+        )
+        .unwrap();
         metrics.for_update_imported(2);
 
         let mut buffer = [0u8; 512];
@@ -836,6 +858,16 @@ mod tests {
             String::from_utf8(buffer[..len].to_vec()).unwrap(),
             "custom.db.pool_wait:2|ms"
         );
+    }
+
+    #[test]
+    fn tool_prefix_appends_the_tool_name() {
+        assert_eq!(
+            tool_prefix("org.blitzortung", "service"),
+            "org.blitzortung.service"
+        );
+        assert_eq!(tool_prefix("my.prefix", IMPORT_METRICS), "my.prefix.import");
+        assert_eq!(tool_prefix("", SERVICE_METRICS), "service");
     }
 
     /// Sending against a closed receiver must not panic (UDP send succeeds

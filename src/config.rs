@@ -28,7 +28,8 @@
 //! * `BO_BLITZORTUNG_PASSWORD` (default `""`) — `[auth] password`
 //! * `BO_STATSD_HOST` (default `localhost`) — `[statsd] host`
 //! * `BO_STATSD_PORT` (default `8125`) — `[statsd] port`
-//! * `BO_STATSD_PREFIX` (default `org.blitzortung.service`) — `[statsd] prefix`
+//! * `BO_STATSD_PREFIX` (default `org.blitzortung`) — `[statsd] prefix`; the
+//!   service appends `.service`, the importers `.import`
 
 /// Wire protocol the service speaks.
 ///
@@ -92,7 +93,8 @@ pub struct Config {
     /// `8125`.
     pub statsd_port: u16,
     /// StatsD metric name prefix (`[statsd] prefix` / `BO_STATSD_PREFIX`),
-    /// default `org.blitzortung.service`.
+    /// default `org.blitzortung`. Each tool appends its name to it:
+    /// [`Config::service_statsd_prefix`], [`Config::import_statsd_prefix`].
     pub statsd_prefix: String,
     /// Usage-log directory (`[webservice] servicelog` /
     /// `BO_SERVICE_SERVICELOG`; `log_directory` / `BO_SERVICE_LOG_DIR` are
@@ -123,7 +125,7 @@ impl Default for Config {
             auth_password: String::new(),
             statsd_host: "localhost".into(),
             statsd_port: 8125,
-            statsd_prefix: "org.blitzortung.service".into(),
+            statsd_prefix: crate::metrics::DEFAULT_STATSD_PREFIX.into(),
             service_log_dir: None,
             service_geoip_db: None,
         }
@@ -140,6 +142,9 @@ pub struct ConfigDiagnostics {
     pub explicit_but_missing: bool,
     /// The default search locations, in order.
     pub searched_paths: Vec<String>,
+    /// Files in the search that exist but could not be read, with the
+    /// reason; the search went on past them.
+    pub unreadable_paths: Vec<(String, String)>,
 }
 
 impl ConfigDiagnostics {
@@ -147,6 +152,16 @@ impl ConfigDiagnostics {
     /// built-in defaults).
     pub fn is_missing(&self) -> bool {
         self.loaded_path.is_none()
+    }
+
+    /// One warning per file in the search that exists but could not be read.
+    pub fn unreadable_warnings(&self) -> Vec<String> {
+        self.unreadable_paths
+            .iter()
+            .map(|(path, reason)| {
+                format!("cannot read {path} ({reason}); trying the next location")
+            })
+            .collect()
     }
 
     /// A human-readable warning describing that no config file was found and
@@ -169,6 +184,9 @@ impl Config {
     /// `ConfigModule` which raises `No configuration file found`.
     pub fn from_env() -> Self {
         let (config, diagnostics) = Self::from_env_with_diagnostics(|k| std::env::var(k).ok());
+        for warning in diagnostics.unreadable_warnings() {
+            eprintln!("warning: {warning}");
+        }
         if let Some(path) = &diagnostics.loaded_path {
             log::debug!("loaded configuration from {path}");
         } else if diagnostics.explicit_but_missing {
@@ -201,84 +219,89 @@ impl Config {
 
         let explicit = lookup("BO_CONFIG").filter(|path| !path.is_empty());
         let searched_paths: Vec<String> = default_config_paths();
-        let ini_path = explicit.clone().or_else(find_blitzortung_conf);
+        let (loaded, unreadable_paths) = match &explicit {
+            Some(path) => (
+                read_ini(path).ok().map(|ini| (path.clone(), ini)),
+                Vec::new(),
+            ),
+            None => search_ini(&searched_paths),
+        };
         let mut diagnostics = ConfigDiagnostics {
             loaded_path: None,
             explicit_but_missing: false,
             searched_paths,
+            unreadable_paths,
         };
 
-        if let Some(ini_path) = ini_path {
-            if let Some(ini) = read_ini(&ini_path) {
-                diagnostics.loaded_path = Some(ini_path);
-                if let Some(section) = ini.get("webservice") {
-                    if let Some(port) = section.get("port") {
-                        if let Ok(port) = port.parse::<u16>() {
-                            config.port = port;
-                        }
-                    }
-                    if let Some(protocol) = section.get("protocol") {
-                        if let Some(protocol) = Protocol::parse(protocol) {
-                            config.protocol = protocol;
-                        }
-                    }
-                    // `servicelog` is the documented key; `log_directory` is kept as an
-                    // alias for backwards compatibility with earlier docs.
-                    if let Some(dir) = section
-                        .get("servicelog")
-                        .or_else(|| section.get("log_directory"))
-                    {
-                        config.service_log_dir = if dir.is_empty() {
-                            None
-                        } else {
-                            Some(dir.clone())
-                        };
-                    }
-                    if let Some(db) = section.get("geoip_db") {
-                        config.service_geoip_db = if db.is_empty() {
-                            None
-                        } else {
-                            Some(db.clone())
-                        };
+        if let Some((ini_path, ini)) = loaded {
+            diagnostics.loaded_path = Some(ini_path);
+            if let Some(section) = ini.get("webservice") {
+                if let Some(port) = section.get("port") {
+                    if let Ok(port) = port.parse::<u16>() {
+                        config.port = port;
                     }
                 }
-                if let Some(section) = ini.get("db") {
-                    config.db_host = section.get("host").cloned().unwrap_or(config.db_host);
-                    config.db_port = section.get("port").cloned().unwrap_or(config.db_port);
-                    config.db_name = section.get("dbname").cloned().unwrap_or(config.db_name);
-                    config.db_user = section.get("username").cloned().unwrap_or(config.db_user);
-                    config.db_password = section
-                        .get("password")
-                        .cloned()
-                        .unwrap_or(config.db_password);
-                    if let Some(count) = section.get("connection_count") {
-                        if let Ok(count) = count.parse::<u32>() {
-                            config.db_connection_count = count;
-                        }
+                if let Some(protocol) = section.get("protocol") {
+                    if let Some(protocol) = Protocol::parse(protocol) {
+                        config.protocol = protocol;
                     }
                 }
-                if let Some(section) = ini.get("auth") {
-                    config.auth_username = section
-                        .get("username")
-                        .cloned()
-                        .unwrap_or(config.auth_username);
-                    config.auth_password = section
-                        .get("password")
-                        .cloned()
-                        .unwrap_or(config.auth_password);
+                // `servicelog` is the documented key; `log_directory` is kept as an
+                // alias for backwards compatibility with earlier docs.
+                if let Some(dir) = section
+                    .get("servicelog")
+                    .or_else(|| section.get("log_directory"))
+                {
+                    config.service_log_dir = if dir.is_empty() {
+                        None
+                    } else {
+                        Some(dir.clone())
+                    };
                 }
-                if let Some(section) = ini.get("statsd") {
-                    config.statsd_host = section.get("host").cloned().unwrap_or(config.statsd_host);
-                    if let Some(port) = section.get("port") {
-                        if let Ok(port) = port.parse::<u16>() {
-                            config.statsd_port = port;
-                        }
+                if let Some(db) = section.get("geoip_db") {
+                    config.service_geoip_db = if db.is_empty() {
+                        None
+                    } else {
+                        Some(db.clone())
+                    };
+                }
+            }
+            if let Some(section) = ini.get("db") {
+                config.db_host = section.get("host").cloned().unwrap_or(config.db_host);
+                config.db_port = section.get("port").cloned().unwrap_or(config.db_port);
+                config.db_name = section.get("dbname").cloned().unwrap_or(config.db_name);
+                config.db_user = section.get("username").cloned().unwrap_or(config.db_user);
+                config.db_password = section
+                    .get("password")
+                    .cloned()
+                    .unwrap_or(config.db_password);
+                if let Some(count) = section.get("connection_count") {
+                    if let Ok(count) = count.parse::<u32>() {
+                        config.db_connection_count = count;
                     }
-                    config.statsd_prefix = section
-                        .get("prefix")
-                        .cloned()
-                        .unwrap_or(config.statsd_prefix);
                 }
+            }
+            if let Some(section) = ini.get("auth") {
+                config.auth_username = section
+                    .get("username")
+                    .cloned()
+                    .unwrap_or(config.auth_username);
+                config.auth_password = section
+                    .get("password")
+                    .cloned()
+                    .unwrap_or(config.auth_password);
+            }
+            if let Some(section) = ini.get("statsd") {
+                config.statsd_host = section.get("host").cloned().unwrap_or(config.statsd_host);
+                if let Some(port) = section.get("port") {
+                    if let Ok(port) = port.parse::<u16>() {
+                        config.statsd_port = port;
+                    }
+                }
+                config.statsd_prefix = section
+                    .get("prefix")
+                    .cloned()
+                    .unwrap_or(config.statsd_prefix);
             }
         }
 
@@ -364,6 +387,20 @@ impl Config {
     /// (`[statsd] host`/`port`, default `localhost:8125`).
     pub fn statsd_address(&self) -> (&str, u16) {
         (&self.statsd_host, self.statsd_port)
+    }
+
+    /// The service's metric prefix: the configured prefix plus `.service`
+    /// (`org.blitzortung.service` by default).
+    pub fn service_statsd_prefix(&self) -> String {
+        use crate::metrics::{tool_prefix, SERVICE_METRICS};
+        tool_prefix(&self.statsd_prefix, SERVICE_METRICS)
+    }
+
+    /// The importers' (and `bo-cluster --metrics`) metric prefix: the
+    /// configured prefix plus `.import` (`org.blitzortung.import` by default).
+    pub fn import_statsd_prefix(&self) -> String {
+        use crate::metrics::{tool_prefix, IMPORT_METRICS};
+        tool_prefix(&self.statsd_prefix, IMPORT_METRICS)
     }
 
     /// The effective usage-log directory.
@@ -457,20 +494,33 @@ pub fn default_config_paths() -> Vec<String> {
         .collect()
 }
 
-/// The first existing `blitzortung.conf` in [`default_config_paths`].
-fn find_blitzortung_conf() -> Option<String> {
-    default_config_paths()
-        .into_iter()
-        .find(|path| std::path::Path::new(path).exists())
+/// A parsed INI file: section name -> key/value pairs.
+type Ini = std::collections::HashMap<String, std::collections::HashMap<String, String>>;
+
+/// What [`search_ini`] found: the file read (path and content), and the
+/// files that exist but could not be read (path and reason).
+type SearchResult = (Option<(String, Ini)>, Vec<(String, String)>);
+
+/// The first readable file in `paths`, and the files before it that exist
+/// but cannot be read (with the reason). Missing files are skipped silently.
+fn search_ini(paths: &[String]) -> SearchResult {
+    let mut unreadable = Vec::new();
+    for path in paths {
+        if !std::path::Path::new(path).exists() {
+            continue;
+        }
+        match read_ini(path) {
+            Ok(ini) => return (Some((path.clone(), ini)), unreadable),
+            Err(error) => unreadable.push((path.clone(), error.to_string())),
+        }
+    }
+    (None, unreadable)
 }
 
 /// Read a simple INI file into a map of section name -> key/value pairs.
-fn read_ini(
-    path: &str,
-) -> Option<std::collections::HashMap<String, std::collections::HashMap<String, String>>> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let mut sections: std::collections::HashMap<String, std::collections::HashMap<String, String>> =
-        std::collections::HashMap::new();
+fn read_ini(path: &str) -> std::io::Result<Ini> {
+    let content = std::fs::read_to_string(path)?;
+    let mut sections = Ini::new();
     let mut current: Option<String> = None;
     for line in content.lines() {
         let line = line.trim();
@@ -490,7 +540,7 @@ fn read_ini(
             }
         }
     }
-    Some(sections)
+    Ok(sections)
 }
 
 #[cfg(test)]
@@ -653,7 +703,8 @@ mod tests {
     fn statsd_defaults_to_localhost_8125() {
         let config = Config::default();
         assert_eq!(config.statsd_address(), ("localhost", 8125));
-        assert_eq!(config.statsd_prefix, "org.blitzortung.service");
+        assert_eq!(config.statsd_prefix, "org.blitzortung");
+        assert_eq!(config.service_statsd_prefix(), "org.blitzortung.service");
     }
 
     #[test]
@@ -776,6 +827,78 @@ mod tests {
         assert!(warning.contains("config.yml is NOT read"));
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[verifies("settings/an-unreadable-config-file-in-the-search-is-skipped-with-a-warning")]
+    #[test]
+    fn search_skips_an_unreadable_file_with_a_warning() {
+        // A directory named like the file exists but cannot be read as one,
+        // which also holds when the tests run as root.
+        let dir = ini_dir("search-unreadable");
+        let unreadable = dir.join("blitzortung.conf");
+        std::fs::create_dir_all(&unreadable).unwrap();
+        let readable = dir.join("etc.conf");
+        std::fs::write(&readable, "[webservice]\nport = 6061\n").unwrap();
+        let missing = dir.join("missing.conf");
+        let paths: Vec<String> = [&missing, &unreadable, &readable]
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+
+        let (loaded, unreadable_paths) = search_ini(&paths);
+        let (path, ini) = loaded.unwrap();
+        assert_eq!(path, paths[2]);
+        assert_eq!(ini["webservice"]["port"], "6061");
+        // The missing file is skipped silently, the unreadable one is named.
+        assert_eq!(unreadable_paths.len(), 1);
+        assert_eq!(unreadable_paths[0].0, paths[1]);
+
+        let diagnostics = ConfigDiagnostics {
+            loaded_path: Some(path),
+            explicit_but_missing: false,
+            searched_paths: paths.clone(),
+            unreadable_paths,
+        };
+        let warnings = diagnostics.unreadable_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].starts_with(&format!("cannot read {} (", paths[1])),
+            "{}",
+            warnings[0]
+        );
+        assert!(warnings[0].ends_with("); trying the next location"));
+
+        // Nothing readable: no file, but the unreadable one is still named.
+        let (loaded, unreadable_paths) = search_ini(&paths[..2]);
+        assert!(loaded.is_none());
+        assert_eq!(unreadable_paths.len(), 1);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[verifies("settings/the-service-and-the-importers-append-their-names-to-the-prefix")]
+    #[test]
+    fn service_and_importers_append_their_names_to_the_prefix() {
+        let config = Config::default();
+        assert_eq!(config.service_statsd_prefix(), "org.blitzortung.service");
+        assert_eq!(config.import_statsd_prefix(), "org.blitzortung.import");
+        let config = Config {
+            statsd_prefix: "my.prefix".into(),
+            ..Config::default()
+        };
+        assert_eq!(config.service_statsd_prefix(), "my.prefix.service");
+        assert_eq!(config.import_statsd_prefix(), "my.prefix.import");
+    }
+
+    #[verifies("settings/an-empty-prefix-leaves-only-the-tool-name")]
+    #[test]
+    fn an_empty_prefix_leaves_only_the_tool_name() {
+        let config = Config {
+            statsd_prefix: String::new(),
+            ..Config::default()
+        };
+        assert_eq!(config.service_statsd_prefix(), "service");
+        assert_eq!(config.import_statsd_prefix(), "import");
     }
 
     #[verifies("settings/an-explicit-config-file-is-missing")]

@@ -240,7 +240,9 @@ fn method_defaults(method: &str) -> Vec<Value> {
         "get_strikes_grid" | "get_strikes_raster" | "get_strokes_raster" => {
             vec![Value::Null, json!(10_000), json!(0), json!(1), json!(0)]
         }
-        "get_global_strikes_grid" => vec![Value::Null, json!(10_000), json!(0), json!(0)],
+        // 25000 is the endpoint's minimum grid base length, so a request that
+        // omits it is served rather than blocked.
+        "get_global_strikes_grid" => vec![Value::Null, json!(25_000), json!(0), json!(0)],
         "get_local_strikes_grid" => {
             vec![
                 Value::Null,
@@ -307,13 +309,17 @@ fn resolve_args(method: &str, params: &Value) -> Result<Vec<Value>, ArgError> {
     }
 
     for index in 0..args.len() {
-        if present[index] {
-            continue;
+        let (name, required) = spec[index];
+        match (present[index], required) {
+            // A required argument is passed through even as `null`; the
+            // service's integer coercion blocks it.
+            (true, true) => {}
+            (true, false) if !args[index].is_null() => {}
+            (false, true) => return Err(ArgError::MissingRequired(name)),
+            // An omitted optional argument, or an explicit `null`, gets the
+            // default.
+            _ => args[index] = defaults[index].clone(),
         }
-        if spec[index].1 {
-            return Err(ArgError::MissingRequired(spec[index].0));
-        }
-        args[index] = defaults[index].clone();
     }
 
     Ok(args)
@@ -1197,6 +1203,92 @@ mod tests {
         assert_eq!(v["result"]["dt"], json!(600), "got {v}");
     }
 
+    /// An optional parameter present as `null` gets its default, by position
+    /// and by name.
+    #[verifies("rpc-parameters/null-optional-parameters-get-their-defaults")]
+    #[test]
+    fn null_optional_params_get_their_defaults() {
+        assert_eq!(
+            resolve_args("get_strikes_grid", &json!([10, null, null, null, null])),
+            Ok(vec![json!(10), json!(10_000), json!(0), json!(1), json!(0)])
+        );
+        assert_eq!(
+            resolve_args(
+                "get_strikes_grid",
+                &json!({"minute_length": 10, "region": null})
+            ),
+            Ok(vec![json!(10), json!(10_000), json!(0), json!(1), json!(0)])
+        );
+        let service = service_with_grid_row();
+        for params in [
+            "[10, null, null, null, null]",
+            r#"{"minute_length": 10, "region": null}"#,
+        ] {
+            let body = format!(
+                r#"{{"jsonrpc":"2.0","id":9,"method":"get_strikes_grid","params":{params}}}"#
+            );
+            let result = process(&service, &mut allowed_request(), &body);
+            assert_eq!(result.meta.outcome, Some(Outcome::Success), "{params}");
+            let v = parse(&result.expect_response());
+            assert_eq!(v["result"]["dt"], json!(600), "{params}: got {v}");
+        }
+    }
+
+    /// A required parameter present as `null` is passed on and blocked by
+    /// the integer coercion; it is not the missing-parameter fault.
+    #[verifies("rpc-parameters/a-null-required-parameter-is-blocked")]
+    #[test]
+    fn null_required_param_is_blocked() {
+        assert_eq!(
+            resolve_args("get_strikes_grid", &json!([null])),
+            Ok(vec![
+                Value::Null,
+                json!(10_000),
+                json!(0),
+                json!(1),
+                json!(0)
+            ])
+        );
+        let service = service_with_grid_row();
+        let result = process(
+            &service,
+            &mut allowed_request(),
+            r#"{"jsonrpc":"2.0","id":9,"method":"get_strikes_grid","params":[null]}"#,
+        );
+        assert_eq!(
+            result.meta.outcome,
+            Some(Outcome::Blocked(
+                "minute_length is not an integer: null".to_string()
+            ))
+        );
+        let v = parse(&result.expect_response());
+        assert_eq!(v["result"], json!({}), "got {v}");
+    }
+
+    /// Omitting `grid_base_length` on the global grid serves it for 25000,
+    /// the endpoint's minimum, exactly as an explicit 25000 does.
+    #[verifies("rpc-parameters/omitting-the-global-grid-base-length-serves-the-global-grid")]
+    #[test]
+    fn global_grid_without_grid_base_length_is_served() {
+        let service = service_with_grid_row();
+        let request = |params: &str| {
+            let body = format!(
+                r#"{{"jsonrpc":"2.0","id":9,"method":"get_global_strikes_grid","params":{params}}}"#
+            );
+            let result = process(&service, &mut allowed_request(), &body);
+            assert_eq!(result.meta.outcome, Some(Outcome::Success), "{params}");
+            parse(&result.expect_response())["result"].clone()
+        };
+        let omitted = request("[10]");
+        assert!(omitted["xd"].is_number(), "got {omitted}");
+        let mut explicit = request("[10, 25000]");
+        let mut omitted = omitted;
+        // `t` is the server time of the response.
+        omitted["t"] = Value::Null;
+        explicit["t"] = Value::Null;
+        assert_eq!(omitted, explicit);
+    }
+
     /// Positional values beyond the method's parameter list are ignored.
     #[verifies("rpc-parameters/extra-positional-values-are-ignored")]
     #[test]
@@ -1262,7 +1354,7 @@ mod tests {
         );
         assert_eq!(
             method_defaults("get_global_strikes_grid"),
-            vec![Value::Null, json!(10_000), json!(0), json!(0)]
+            vec![Value::Null, json!(25_000), json!(0), json!(0)]
         );
         assert_eq!(
             method_spec("get_local_strikes_grid"),

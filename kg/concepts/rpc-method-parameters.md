@@ -48,12 +48,11 @@ Before changing it:
 - **Names are part of the wire format too.** Named-parameter requests (JSON-RPC 1.0 dict) are resolved by the names in `method_spec`, so renaming one breaks those clients.
 - **Three places hold the defaults.** `method_defaults`, the service's fallbacks and the per-method default table in `doc/jsonrpc_methods.md` must agree. `TimeConstraint::enforce` replaces a `minute_length` of 0 with `DEFAULT_MINUTE_LENGTH` (60).
 - **Out-of-range times are clamped, not rejected.** `TimeConstraint::enforce` clamps `minute_length` to 0…24 h and `minute_offset` to the window before now, so a client asking for too much silently gets less.
-- **Errors are deliberate.** A missing required parameter is a `FAILURE` (8002) fault and a `params` value that is neither array nor object is `-32602`. A parameter that is present (even `null`) is passed through, and the handler's coercion decides whether the request is blocked (`{}`). Extra positional values are ignored.
+- **Errors are deliberate.** A missing required parameter is a `FAILURE` (8002) fault and a `params` value that is neither array nor object is `-32602`. An optional parameter sent as `null` gets its default (`resolve_args`); a required one is passed through, and the handler's coercion decides whether the request is blocked (`{}`, logged as `BLOCKED`). Extra positional values are ignored.
 - **Validation lives in the service.** Allowed `grid_base_length` values and per-endpoint minimums are checked when deciding whether a request is blocked, not when resolving the arguments.
 - **Parameters end up in the servicelog** (`con:servicelog-row`), so a new or changed parameter may need a new row column or mapping.
 
 The behaviour is specified by the `rpc-parameters` capability, whose
-scenarios are linked to their tests. Some behaviour is deliberately left
-unspecified (an explicit `null` for an optional parameter, the global grid's
-omitted `grid_base_length`); see the `specify-rpc-parameters-and-settings`
-design.
+scenarios are linked to their tests. The `null` rule, the global grid's
+default and the logging of coercion failures were fixed by
+`fix-rpc-parameter-defaults-and-logging`.
