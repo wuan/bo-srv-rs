@@ -163,9 +163,17 @@ struct LintArgs {
     #[arg(long = "scan", value_name = "DIR", default_values = ["src", "tests"])]
     scan: Vec<PathBuf>,
     /// Fail on warnings too (unlinked scenarios, duplicate or removed links,
-    /// unknown fields).
+    /// unknown fields). Notes never fail.
     #[arg(long)]
     deny_warnings: bool,
+    /// Also note concepts whose linked files changed since the merge-base
+    /// with this revision (committed or in the working tree) while the
+    /// concept file did not, e.g. `--base origin/main`.
+    #[arg(long, value_name = "REV")]
+    base: Option<String>,
+    /// Also print each finding as a GitHub Actions annotation.
+    #[arg(long)]
+    github: bool,
 }
 
 fn main() -> ExitCode {
@@ -328,6 +336,7 @@ fn lint(args: LintArgs) -> ExitCode {
     let options = kg::LintOptions {
         root: args.root.clone(),
         scan: args.scan.clone(),
+        base: args.base.clone(),
     };
     let report = match kg::run_lint(&options) {
         Ok(report) => report,
@@ -342,6 +351,9 @@ fn lint(args: LintArgs) -> ExitCode {
         // Findings carry root-joined paths; strip a plain `./` root too.
         let rendered = rendered.strip_prefix("./").unwrap_or(&rendered);
         println!("{rendered}");
+        if args.github {
+            println!("{}", finding.github_annotation(&root));
+        }
     }
     println!("{}", report.summary());
 

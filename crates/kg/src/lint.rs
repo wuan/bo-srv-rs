@@ -14,6 +14,9 @@
 //! | `unknown-field` | warning | a concept file uses a field outside the format |
 //! | `unexpected-ref-kind` | warning | a reference kind does not fit its field (e.g. `doc:` under `specified_by`) |
 //! | `duplicate-ref` | warning | a field lists the same reference twice |
+//! | `stale-concept` | note | with `--base`: files a concept links changed, the concept did not (see [`crate::stale`]) |
+//!
+//! Notes never fail the lint, not even with `--deny-warnings`.
 //!
 //! `unknown-link` overlaps with the compile-time check of `#[verifies]`, but
 //! also covers code the current build does not compile (feature-gated test
@@ -33,6 +36,8 @@ use crate::resolve::{self, Resolution, Resolver};
 pub enum Severity {
     Error,
     Warning,
+    /// A hint for a reader; never fails the lint.
+    Note,
 }
 
 impl fmt::Display for Severity {
@@ -40,6 +45,7 @@ impl fmt::Display for Severity {
         f.write_str(match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Note => "note",
         })
     }
 }
@@ -55,6 +61,35 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// A GitHub Actions workflow command (`::error`, `::warning` or
+    /// `::notice`) that shows the finding as an annotation on the file, with
+    /// `path` relative to `root`.
+    pub fn github_annotation(&self, root: &Path) -> String {
+        let command = match self.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+            Severity::Note => "notice",
+        };
+        let file = self.file.strip_prefix(root).unwrap_or(&self.file);
+        let file = file.display().to_string();
+        let file = file.strip_prefix("./").unwrap_or(&file);
+        let line = if self.line > 0 {
+            format!(",line={}", self.line)
+        } else {
+            String::new()
+        };
+        let escape = |text: &str| {
+            text.replace('%', "%25")
+                .replace('\r', "%0D")
+                .replace('\n', "%0A")
+        };
+        format!(
+            "::{command} file={file}{line},title=kg {}::{}",
+            self.code,
+            escape(&self.message)
+        )
+    }
+
     /// `path:line: severity[code]: message`, with `path` relative to `root`.
     pub fn render(&self, root: &Path) -> String {
         let file = self.file.strip_prefix(root).unwrap_or(&self.file).display();
@@ -94,9 +129,14 @@ impl Report {
     }
 
     pub fn summary(&self) -> String {
+        let notes = match self.count(Severity::Note) {
+            0 => String::new(),
+            1 => ", 1 note".to_string(),
+            n => format!(", {n} notes"),
+        };
         format!(
             "kg lint: {}/{} scenarios linked; {} links in {} functions across {} files; \
-             {} references in {} concepts; {} errors, {} warnings",
+             {} references in {} concepts; {} errors, {} warnings{notes}",
             self.linked_scenarios,
             self.scenarios,
             self.links,

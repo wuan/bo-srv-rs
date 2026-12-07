@@ -167,8 +167,17 @@ jobs:
 
       # Every OpenSpec scenario must be linked from a test, and links in code
       # the build does not compile (feature-gated suites) must resolve too.
+      # On a pull request, concepts whose linked files changed while the
+      # concept did not are shown as notice annotations (they never fail).
       - name: Lint spec links
-        run: cargo run -p kg -- lint --deny-warnings
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            cargo run -p kg -- lint --deny-warnings --github --base "origin/$BASE_REF"
+          else
+            cargo run -p kg -- lint --deny-warnings --github
+          fi
 
       # A broken or ambiguous intra-doc link usually means a doc comment
       # went stale (it names an item that was renamed or never existed).

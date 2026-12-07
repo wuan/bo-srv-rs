@@ -15,6 +15,7 @@ fn run() -> Report {
     kg::run_lint(&LintOptions {
         root: fixture(),
         scan: vec!["src".into()],
+        base: None,
     })
     .unwrap()
 }
@@ -81,4 +82,29 @@ fn python_references_are_no_longer_a_kind() {
         }
         other => panic!("expected a broken reference, got {other:?}"),
     }
+}
+
+#[test]
+fn findings_render_as_github_annotations() {
+    let finding = kg::lint::Finding {
+        severity: kg::lint::Severity::Note,
+        code: "stale-concept",
+        file: PathBuf::from("./kg/concepts/demo.md"),
+        line: 1,
+        message: "100% stale\nreally".into(),
+    };
+    assert_eq!(
+        finding.github_annotation(Path::new("/elsewhere")),
+        "::notice file=kg/concepts/demo.md,line=1,title=kg stale-concept::100%25 stale%0Areally"
+    );
+    let error = kg::lint::Finding {
+        severity: kg::lint::Severity::Error,
+        line: 0,
+        file: fixture().join("src/x.rs"),
+        ..finding
+    };
+    assert_eq!(
+        error.github_annotation(&fixture()),
+        "::error file=src/x.rs,title=kg stale-concept::100%25 stale%0Areally"
+    );
 }
