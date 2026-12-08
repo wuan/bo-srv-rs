@@ -10,6 +10,7 @@ consumed_by:
   - file:src/map/ascii.rs
   - file:src/map/svg.rs
   - file:src/stats/render.rs
+  - file:src/stats/mod.rs
   - bin:bo-servicelog-stats
 documented_in:
   - doc:README.md#statistics-from-the-log-files
@@ -31,6 +32,6 @@ with `minute_length == 10`. Cluster queries are always interactive, even with
 a 10-minute window.
 
 The rule exists in code only (`LocalQuery::is_offline`); no OpenSpec
-requirement pins it. Doc comments in the map modules and in
-`bo-servicelog-stats` restate it; the `servicelog-query-type` change had to
+requirement pins it. Doc comments in the map modules, in the `stats` module
+docs and in `bo-servicelog-stats` restate it; the `servicelog-query-type` change had to
 update all of them, so change them together with the rule.

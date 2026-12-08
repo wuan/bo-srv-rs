@@ -20,6 +20,10 @@ consumed_by:
   - bin:bo-cluster
   - bin:bo-servicelog-stats
   - file:src/cli/mod.rs
+  - fn:postgres::PostgresExecutor::build
+  - fn:dataimport::base::HttpFileTransport::with_timeout
+  - fn:stats::ServicelogStatsOptions::from_args
+  - fn:stats::resolve_dir
 documented_in:
   - doc:README.md#run
   - doc:README.md#configuration
@@ -36,13 +40,15 @@ built-in default**. `Config::from_env_with_diagnostics` reads the INI file
 (`BO_CONFIG`, else the first readable of `./blitzortung.conf` and
 `/etc/blitzortung.conf`; an unreadable one is skipped with a warning) and
 applies the `BO_*` environment variables over it, for every tool. The CLI
-layer exists only in `bo-webservice` (port, protocol, servicelog directory,
-GeoIP database), in its `effective_*` / `resolve_*` functions.
+layer exists in `bo-webservice` (port, protocol, servicelog directory,
+GeoIP database), in its `effective_*` / `resolve_*` functions, and in
+`bo-servicelog-stats` for `--dir` (`stats::resolve_dir`).
 
 Before adding or changing a setting:
 
 - **One setting, up to five places:** the `Config` field and its INI key, the `BO_*` variable in `from_env_with_diagnostics`, the clap option and its `effective_*` function (`bo-webservice` only), the README tables (precedence under *Run*, variables under *Configuration*), and the example in `doc/service_setup.md`.
-- **A missing config file is not an error.** The tools warn (`ConfigDiagnostics`) and continue with defaults, so a mistyped path or key shows up as default behaviour, not as a failure. Tests cover the diagnostics; keep them in step.
+- **A missing config file is not an error.** The tools warn (`ConfigDiagnostics`) and continue with defaults, so a mistyped path or key shows up as default behaviour, not as a failure. Tests cover the diagnostics; keep them in step. `bo-servicelog-stats` is the exception: it reads the configuration silently (`Config::from_env_with`), and not at all when `--dir` is given.
+- **Settings are read where they are used**, not only in the binaries: the database DSN and pool size in `PostgresExecutor::build`, the download credentials in `HttpFileTransport::with_timeout`. Renaming or retyping a `Config` field touches these too.
 - **Only the INI file is read.** The legacy YAML `config.yml` is ignored on purpose (see the README note).
 - **The StatsD prefix is per tool:** `[statsd] prefix` holds only the common part (default `org.blitzortung`); `Config::service_statsd_prefix` appends `.service` for the service, `Config::import_statsd_prefix` appends `.import` for the importers and `bo-cluster --metrics`. Use those, never `statsd_prefix` directly, when building a sender.
 - **Paths are checked, not trusted.** The servicelog directory must exist, be a directory and be writable (each failure has its own startup reason); a file-like `--servicelog` path (one with an extension) is reduced to its directory, while environment and config-file values are used as given.
