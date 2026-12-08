@@ -21,6 +21,9 @@ consumed_by:
   - bin:bo-servicelog-stats
 documented_in:
   - doc:README.md#file-format
+  - doc:README.md#usage-logging
+  - doc:README.md#metrics-optional
+  - doc:README.md#usage-logging-runs-in-process
   - doc:doc/service_setup.md#logs
   - doc:doc/jsonrpc_methods.md#get_global_clusters
   - doc:doc/jsonrpc_methods.md#get_local_clusters

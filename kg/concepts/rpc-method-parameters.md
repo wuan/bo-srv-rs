@@ -26,6 +26,12 @@ documented_in:
   - doc:doc/jsonrpc_methods.md#minute_length-defaults-per-method
   - doc:doc/jsonrpc_methods.md#validation-rules
   - doc:doc/jsonrpc_methods.md#method-index
+  - doc:doc/jsonrpc_methods.md#get_strikes
+  - doc:doc/jsonrpc_methods.md#get_strikes_grid
+  - doc:doc/jsonrpc_methods.md#get_global_strikes_grid
+  - doc:doc/jsonrpc_methods.md#get_local_strikes_grid
+  - doc:doc/jsonrpc_methods.md#get_global_clusters
+  - doc:doc/jsonrpc_methods.md#get_local_clusters
   - doc:README.md#methods
   - doc:README.md#validation-basepy-order
   - doc:README.md#logging
@@ -49,7 +55,7 @@ Before changing it:
 
 - **Order is part of the wire format.** Clients (the Android app in particular) send positional arrays such as `[60, 10000, 0, 1, 0]`. `method_spec`, `method_defaults` and the handler's argument list share one order, and `invoke` passes `args[i]` by position. Reordering, removing or inserting a parameter breaks existing clients; add new parameters at the end, as optional, with a default.
 - **Names are part of the wire format too.** Named-parameter requests (JSON-RPC 1.0 dict) are resolved by the names in `method_spec`, so renaming one breaks those clients.
-- **Three places hold the defaults.** `method_defaults`, the service's fallbacks and the per-method default table in `doc/jsonrpc_methods.md` must agree. `TimeConstraint::enforce` replaces a `minute_length` of 0 with `DEFAULT_MINUTE_LENGTH` (60).
+- **The defaults are written down in several places, which must agree.** In code: `method_defaults` and the service's fallbacks. In `doc/jsonrpc_methods.md`: each method's parameter table, the method index and the `minute_length` defaults table. In the README: the method table under *Methods*. `TimeConstraint::enforce` replaces a `minute_length` of 0 with `DEFAULT_MINUTE_LENGTH` (60).
 - **Out-of-range times are clamped, not rejected.** `TimeConstraint::enforce` clamps `minute_length` to 0…24 h and `minute_offset` to the window before now, so a client asking for too much silently gets less.
 - **Errors are deliberate.** A missing required parameter is a `FAILURE` (8002) fault and a `params` value that is neither array nor object is `-32602`. An optional parameter sent as `null` gets its default (`resolve_args`); a required one is passed through, and the handler's coercion decides whether the request is blocked (`{}`, logged as `BLOCKED`). Extra positional values are ignored.
 - **Validation lives in the service.** Allowed `grid_base_length` values and per-endpoint minimums are checked when deciding whether a request is blocked, not when resolving the arguments.

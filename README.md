@@ -333,7 +333,7 @@ following columns further right.
 | --- | --- | --- |
 | 1 | `timestamp` | request time as the UTC wall-clock time of day, `HH:MM:SS.nnn` (millisecond precision); the date is carried by the daily file name |
 | 2 | country | GeoIP ISO code, else `-` |
-| 3 | city | GeoIP English city name, else `-`; always followed by two tabs (never truncated) |
+| 3 | city | GeoIP English city name, else `-`; followed by one to four padding tabs (see *City padding* above; never truncated) |
 | 4 | platform | `A` for the Android client, `I` for the iOS client, else `-` |
 | 5 | version | `bo-android-<n>` / `bo-ios-<n>` client version, else `None` |
 | 6 | `query_type` | `G` for a grid request, `C` for a cluster request |
@@ -400,7 +400,7 @@ Python tool's `access,<tags>` counter under the service prefix
 (`org.blitzortung.service` by default):
 
 ```text
-org.blitzortung.service.access,version=190,region=3,minutes=60,offset=0,grid=10000,data_area=101x202-5,country=DE:1|c
+org.blitzortung.service.access,version=190,type=G,region=-1,minutes=60,offset=0,grid=10000,data_area=101x202-5,country=DE:1|c
 ```
 
 ### Statistics from the log files
@@ -752,7 +752,7 @@ histogram bins (empty when `minute_length <= 10`).
   response shapes, caching and metrics reporting
 - `service_log` — the in-process usage-log pipeline: the bounded queue, the
   background consumer thread, row formatting and best-effort GeoIP
-- `service_log_stats` — parsing and aggregation of the daily `servicelog_*`
+- `stats` — parsing and aggregation of the daily `servicelog_*`
   files (totals, top countries/cities/versions, local-query overlay) used by
   the `bo-servicelog-stats` tool
 - `jsonrpc` — JSON-RPC parsing/dispatch and the pre-1.0 / v1 / v2 envelope
@@ -824,133 +824,200 @@ cargo run --bin bo-servicelog-stats -- --date 2023-11-14 --format html \
 
 ## Documented differences from the Python implementation
 
-- **No `TimingState` object.** Timings are recorded directly through the
-  `Metrics` trait (`strikes_grid.total`, `db.pool_wait`, ...) at the points the
-  Python `TimingState.log_timing` would, without a separate timing-state helper.
-- **Sequential per-connection handling.** Requests on one connection are
-  answered strictly in order; the Twisted service's deferred scheduling is
-  not reproduced.  Database work uses a `deadpool-postgres` pool sized from
-  `connection_count`; each request checks out a connection (created on demand
-  and recycled when its socket dies), so a missing database does not crash the
-  service.
-- **Async database path.** `QueryExecutor` is asynchronous (`async fn
-  query`/`execute`) and the service handlers `.await` it, so a slow query never
-  pins a runtime worker thread and concurrency is not capped by the worker
-  count.  The cache coalesces concurrent misses for the same key onto one
-  in-flight computation, so a cold-cache burst runs the producer once instead
-  of once per request.  The synchronous CLI tools drive the same async code by
-  `block_on`-ing it at their `main` boundary.
-- **Blocks data requests with no headers.** The Twisted service also blocks
-  them (invalid user agent), but over plain TCP the Rust transport reads the
-  validation headers from the frame header block, so a bare frame is treated
-  as a header-less request.
-- **`age` uses total seconds.** The strike age reproduces
-  `-int((end_time - timestamp).total_seconds())` without the modulo-86400
-  wrapping of `timedelta.seconds`.
-- **Python `round()` is round-half-even on the exact binary value**, not the
-  simple multiply-by-10 trick; `round::py_round` uses exact decimal
-  formatting to match CPython (`round(0.025, 2)` is `0.03`).
-- **WKB is 2D** little-endian (as produced by `shapely.wkb.dumps(...)`); no Z
-  or SRID wrapper.  Geometry envelopes are encoded as Polygons, not
-  `LinearRing`s: the grid/histogram `&& geog` pre-filter casts the envelope to
-  `geography`, and a ring cast to geography bounds only its boundary line, so
-  strikes in the middle of an envelope spanning the equator / prime meridian
-  were dropped.
-- **Fixed region table.** The 7-region grid layout is compiled into
-  `geom::REGIONS` exactly as defined in `blitzortung/gis/constants.py`.
-- **Overlapping same-timestamp cluster areas are merged.** The Python
-  `blitzortung.clustering` step splits clusters only by strike-to-strike
-  distance, so two clusters of one interval can be farther apart than the
-  linkage cut yet have overlapping *buffered* areas (an elongated or enclosing
-  hull reaches over a separate group), and both are emitted.  The Rust
-  `bo-cluster` producer instead merges every same-interval cluster whose
-  buffered area overlaps, by polygon union, falling back to the combined convex
-  hull when the union has a hole or several rings (which a single closed ring
-  cannot represent).  Only the producer changes: the `strike_clusters` schema,
-  the `get_global_clusters`/`get_local_clusters` responses and the previously
-  stored rows are untouched.
-- **No `utm` crate.** The original port plan used the Rust `utm` crate; its
-  accuracy does not match PROJ's etmerc output used by pyproj, so the grid
-  factory uses the direct PROJ algorithm port in `geom.rs`, verified to
-  `1e-12` against pyproj-generated reference values for all 7 regions.
-- **CLI option handling.** The tools use `clap` (derive) instead of `optparse`
-  but preserve the Python long/short option names and defaults.  `clap`
-  provides `-h`/`--help` and `-V`/`--version` (exit 0) and exits non-zero (2)
-  on unknown options or invalid values.
-- **Explicit parameter casts for tokio-postgres.** PostgreSQL cannot infer the
-  type of some placeholders (e.g. `ST_Transform(geog::geometry, $1)` is
-  ambiguous between the `integer` and `text` overloads; `ST_MakePoint($1, $2)`
-  between `float8` and `float4`), and defaults them to `text`.  tokio-postgres
-  then sends the numeric value in binary form and the server rejects the NUL
-  byte with `invalid byte sequence for encoding "UTF8": 0x00` (psycopg2 is
-  unaffected because it sends text).  The PostgreSQL rendering therefore adds
-  explicit casts (`$1::integer`, `$2::timestamptz`, `$3::smallint`,
-  `ST_MakePoint($1::double precision, ...)`); the psycopg2-form SQL from
-  `Query::to_sql()` is unchanged and stays byte-for-byte Python-identical.
-  The histogram envelope is a related case: `CAST($n AS geometry)` is ambiguous
-  because PostGIS registers both a `bytea -> geometry` and a `text -> geometry`
-  cast, so the placeholder gets an explicit `::bytea` (`CAST($n::bytea AS
-  geometry)`).  Without it tokio-postgres fails with
-  `error serializing parameter 4` and every region/local histogram request
-  returns `null`.
-- **CLI error reporting.** Database errors print the full causal chain
-  (`cli::format_error_chain`), including the server-side `severity`/`message`/
-  `detail`/`hint` from `tokio_postgres::Error::as_db_error()`, instead of
-  tokio-postgres' unhelpful `"db error"` display.  Example:
-  `error: db error` / `caused by: ERROR: relation "strikes" does not exist`.
-- **Missing configuration is diagnosed.** When no `blitzortung.conf` is found,
-  the CLI tools print a prominent warning naming the searched paths and the
-  defaults in use (`Config::from_env`), rather than silently using defaults.
-  The Python `ConfigModule` raises `No configuration file found` instead; the
-  Rust port keeps running with defaults to remain non-breaking.
-- **Importer statsd metrics.** The Rust importers now report the same StatsD
-  metrics as the Python tools (`org.blitzortung.import` prefix), through the
-  shared `Metrics` trait; a missing daemon leaves them disabled without failing
-  the import.
-- **Per-region timeout is cooperative.** Python wraps each `bo-import` region
-  in `stopit.SignalTimeout(300)`; the Rust port checks the deadline between log
-  downloads and uses a 10 second per-request HTTP timeout.
-- **Missing log files are skipped.** A log file that is not on the server (HTTP
-  404) or that the server never answers (request timeout) is logged at `DEBUG`
-  and skipped; it does not abort the region, so the importer no longer restarts
-  a region from the beginning because of a single missing ten-minute log.
-- **Write transactions.** `QueryExecutor::execute` runs each statement in its
-  own implicit transaction (tokio-postgres autocommit); `commit()`/`rollback()`
-  are accepted for compatibility (`insert_many` is already a single
-  multi-value `INSERT`).
-- **Streaming vs. buffered downloads.** The Python provider yields strikes
-  lazily while streaming each log; the Rust provider collects the lines for a
-  region into memory before inserting.
-- **`bo-db` grid output.** Python's `db.Strike.select_grid` returns the
-  `build_grid_result` tuple, which has no `to_map()`/`to_arcgrid()` (the
-  `cli/db.py` grid path only works against a mocked result). The Rust port
-  builds a `data.GridData` directly and renders the arcgrid/ascii map as
-  `cli/db.py` intends.
-- **Usage logging runs in-process.** Instead of the Python two-step design
-  (per-minute JSON reports written by `base.py` plus the `bo-webservice-insertlog`
-  follow-up tool), the Rust port transforms and appends rows on a background
-  thread fed by a bounded queue.  There are no intermediate JSON files and no
-standalone tool to schedule.  The row is a 13-column format: the timestamp is
-  the UTC wall-clock time of day as `HH:MM:SS.nnn` (milliseconds; the daily file
-  name carries the date), the masked client-IP
-  column is dropped, a client **platform** marker (`A` for Android, `I` for
-  iOS) is added,
-  and the local `x`/`y`/`data_area` columns carry the local request values (or
-  `-` for the global/region flavours; a local request is also
-  identified by `region == -1`).  The `city` field is padded with tabs (four
+### No `TimingState` object
+
+Timings are recorded directly through the
+`Metrics` trait (`strikes_grid.total`, `db.pool_wait`, ...) at the points the
+Python `TimingState.log_timing` would, without a separate timing-state helper.
+
+### Sequential per-connection handling
+
+Requests on one connection are
+answered strictly in order; the Twisted service's deferred scheduling is
+not reproduced.  Database work uses a `deadpool-postgres` pool sized from
+`connection_count`; each request checks out a connection (created on demand
+and recycled when its socket dies), so a missing database does not crash the
+service.
+
+### Async database path
+
+`QueryExecutor` is asynchronous (`async fn
+query`/`execute`) and the service handlers `.await` it, so a slow query never
+pins a runtime worker thread and concurrency is not capped by the worker
+count.  The cache coalesces concurrent misses for the same key onto one
+in-flight computation, so a cold-cache burst runs the producer once instead
+of once per request.  The synchronous CLI tools drive the same async code by
+`block_on`-ing it at their `main` boundary.
+
+### Blocks data requests with no headers
+
+The Twisted service also blocks
+them (invalid user agent), but over plain TCP the Rust transport reads the
+validation headers from the frame header block, so a bare frame is treated
+as a header-less request.
+
+### `age` uses total seconds
+
+The strike age reproduces
+`-int((end_time - timestamp).total_seconds())` without the modulo-86400
+wrapping of `timedelta.seconds`.
+
+### Python `round()` is round-half-even
+
+Python's `round()` rounds half to even on the exact binary value, not the
+simple multiply-by-10 trick; `round::py_round` uses exact decimal
+formatting to match CPython (`round(0.025, 2)` is `0.03`).
+
+### WKB is 2D
+
+WKB is 2D little-endian (as produced by `shapely.wkb.dumps(...)`); no Z
+or SRID wrapper.  Geometry envelopes are encoded as Polygons, not
+`LinearRing`s: the grid/histogram `&& geog` pre-filter casts the envelope to
+`geography`, and a ring cast to geography bounds only its boundary line, so
+strikes in the middle of an envelope spanning the equator / prime meridian
+were dropped.
+
+### Fixed region table
+
+The 7-region grid layout is compiled into
+`geom::REGIONS` exactly as defined in `blitzortung/gis/constants.py`.
+
+### Overlapping same-timestamp cluster areas are merged
+
+The Python
+`blitzortung.clustering` step splits clusters only by strike-to-strike
+distance, so two clusters of one interval can be farther apart than the
+linkage cut yet have overlapping *buffered* areas (an elongated or enclosing
+hull reaches over a separate group), and both are emitted.  The Rust
+`bo-cluster` producer instead merges every same-interval cluster whose
+buffered area overlaps, by polygon union, falling back to the combined convex
+hull when the union has a hole or several rings (which a single closed ring
+cannot represent).  Only the producer changes: the `strike_clusters` schema,
+the `get_global_clusters`/`get_local_clusters` responses and the previously
+stored rows are untouched.
+
+### No `utm` crate
+
+The original port plan used the Rust `utm` crate; its
+accuracy does not match PROJ's etmerc output used by pyproj, so the grid
+factory uses the direct PROJ algorithm port in `geom.rs`, verified to
+`1e-12` against pyproj-generated reference values for all 7 regions.
+
+### CLI option handling
+
+The tools use `clap` (derive) instead of `optparse`
+but preserve the Python long/short option names and defaults.  `clap`
+provides `-h`/`--help` and `-V`/`--version` (exit 0) and exits non-zero (2)
+on unknown options or invalid values.
+
+### Explicit parameter casts for tokio-postgres
+
+PostgreSQL cannot infer the
+type of some placeholders (e.g. `ST_Transform(geog::geometry, $1)` is
+ambiguous between the `integer` and `text` overloads; `ST_MakePoint($1, $2)`
+between `float8` and `float4`), and defaults them to `text`.  tokio-postgres
+then sends the numeric value in binary form and the server rejects the NUL
+byte with `invalid byte sequence for encoding "UTF8": 0x00` (psycopg2 is
+unaffected because it sends text).  The PostgreSQL rendering therefore adds
+explicit casts (`$1::integer`, `$2::timestamptz`, `$3::smallint`,
+`ST_MakePoint($1::double precision, ...)`); the psycopg2-form SQL from
+`Query::to_sql()` is unchanged and stays byte-for-byte Python-identical.
+The histogram envelope is a related case: `CAST($n AS geometry)` is ambiguous
+because PostGIS registers both a `bytea -> geometry` and a `text -> geometry`
+cast, so the placeholder gets an explicit `::bytea` (`CAST($n::bytea AS
+geometry)`).  Without it tokio-postgres fails with
+`error serializing parameter 4` and every region/local histogram request
+returns `null`.
+
+### CLI error reporting
+
+Database errors print the full causal chain
+(`cli::format_error_chain`), including the server-side `severity`/`message`/
+`detail`/`hint` from `tokio_postgres::Error::as_db_error()`, instead of
+tokio-postgres' unhelpful `"db error"` display.  Example:
+`error: db error` / `caused by: ERROR: relation "strikes" does not exist`.
+
+### Missing configuration is diagnosed
+
+When no `blitzortung.conf` is found,
+the CLI tools print a prominent warning naming the searched paths and the
+defaults in use (`Config::from_env`), rather than silently using defaults.
+The Python `ConfigModule` raises `No configuration file found` instead; the
+Rust port keeps running with defaults to remain non-breaking.
+
+### Importer statsd metrics
+
+The Rust importers now report the same StatsD
+metrics as the Python tools (`org.blitzortung.import` prefix), through the
+shared `Metrics` trait; a missing daemon leaves them disabled without failing
+the import.
+
+### Per-region timeout is cooperative
+
+Python wraps each `bo-import` region
+in `stopit.SignalTimeout(300)`; the Rust port checks the deadline between log
+downloads and uses a 10 second per-request HTTP timeout.
+
+### Missing log files are skipped
+
+A log file that is not on the server (HTTP
+404) or that the server never answers (request timeout) is logged at `DEBUG`
+and skipped; it does not abort the region, so the importer no longer restarts
+a region from the beginning because of a single missing ten-minute log.
+
+### Write transactions
+
+`QueryExecutor::execute` runs each statement in its
+own implicit transaction (tokio-postgres autocommit); `commit()`/`rollback()`
+are accepted for compatibility (`insert_many` is already a single
+multi-value `INSERT`).
+
+### Streaming vs. buffered downloads
+
+The Python provider yields strikes
+lazily while streaming each log; the Rust provider collects the lines for a
+region into memory before inserting.
+
+### `bo-db` grid output
+
+Python's `db.Strike.select_grid` returns the
+`build_grid_result` tuple, which has no `to_map()`/`to_arcgrid()` (the
+`cli/db.py` grid path only works against a mocked result). The Rust port
+builds a `data.GridData` directly and renders the arcgrid/ascii map as
+`cli/db.py` intends.
+
+### Usage logging runs in-process
+
+Instead of the Python two-step design
+(per-minute JSON reports written by `base.py` plus the `bo-webservice-insertlog`
+follow-up tool), the Rust port transforms and appends rows on a background
+thread fed by a bounded queue.  There are no intermediate JSON files and no
+standalone tool to schedule.  The row has 15 logical fields (see
+[File format](#file-format)): the timestamp is
+the UTC wall-clock time of day as `HH:MM:SS.nnn` (milliseconds; the daily file
+name carries the date), the masked client-IP
+column is dropped, a client **platform** marker (`A` for Android, `I` for
+iOS) and a **query type** (`G` grid, `C` cluster) are added,
+and the local `x`/`y`/`data_area` columns carry the local request values (or
+`-` for the global/region flavours; a local request is also
+identified by `region == -1`).  The `city` field is padded with tabs (four
 8-column tab stops, one tab less per full block, at least one) so the following
 columns line up (never truncated); as a result a naive tab split yields empty
 segments that consumers must ignore.
+
 Backpressure policy: a full queue drops entries with a single `WARN` (requests
 never block).  The servicelog directory must be writable beyond merely existing
 (a common `/var/log/blitzortung` on a locked down server), and a runtime write
 failure is reported once and then suppressed for the rest of the day instead
 of erroring per row.  GeoIP is best-effort (missing/unreadable db or not-found
 address -> `-`), where Python aborts on a missing db.
-- **Usage-log directory and GeoIP path.** The Python service hard-codes
-  `/var/log/blitzortung` (used only when it exists).  The Rust port instead
-  requires an explicit directory via `--servicelog` / `BO_SERVICE_SERVICELOG` /
-  `[webservice] servicelog` (aliases `BO_SERVICE_LOG_DIR` / `log_directory`) and
-  is **disabled when nothing is configured** — there is no implicit
-  `/var/log/blitzortung` fallback.  The GeoIP path is `--geoip-db` /
-  `BO_GEOIP_DB` / `[webservice] geoip_db`, with precedence CLI > env > config.
+
+### Usage-log directory and GeoIP path
+
+The Python service hard-codes
+`/var/log/blitzortung` (used only when it exists).  The Rust port instead
+requires an explicit directory via `--servicelog` / `BO_SERVICE_SERVICELOG` /
+`[webservice] servicelog` (aliases `BO_SERVICE_LOG_DIR` / `log_directory`) and
+is **disabled when nothing is configured** — there is no implicit
+`/var/log/blitzortung` fallback.  The GeoIP path is `--geoip-db` /
+`BO_GEOIP_DB` / `[webservice] geoip_db`, with precedence CLI > env > config.

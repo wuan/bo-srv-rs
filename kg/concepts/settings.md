@@ -30,6 +30,9 @@ documented_in:
   - doc:README.md#enabling-and-location
   - doc:doc/service_setup.md#configuration
   - doc:README.md#metrics
+  - doc:README.md#missing-configuration-is-diagnosed
+  - doc:README.md#importer-statsd-metrics
+  - doc:README.md#usage-log-directory-and-geoip-path
 fixtures_in:
   - file:src/config.rs
   - file:src/bin/bo-webservice.rs
