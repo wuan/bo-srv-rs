@@ -199,7 +199,7 @@ fn trace_rejects_nodes_without_a_path_to_requirements() {
 #[test]
 fn gaps_list_the_dangling_references_of_the_broken_concept() {
     let graph = graph();
-    let gaps = query::gaps(&graph, &[]);
+    let gaps = query::gaps(&graph, &fixture(), &[]);
     let found: Vec<(GapKind, &str, usize)> = gaps
         .iter()
         .map(|g| (g.kind, g.id.as_str(), g.location.as_ref().unwrap().line))
@@ -213,7 +213,7 @@ fn gaps_list_the_dangling_references_of_the_broken_concept() {
             (GapKind::Dangling, "doc:README.md#missing", 12),
         ]
     );
-    assert!(query::gaps(&graph, &[GapKind::Untested]).is_empty());
+    assert!(query::gaps(&graph, &fixture(), &[GapKind::Untested]).is_empty());
 
     let text = query::render_gaps(&gaps, &fixture());
     assert!(
@@ -222,7 +222,7 @@ fn gaps_list_the_dangling_references_of_the_broken_concept() {
         ),
         "{text}"
     );
-    assert!(text.ends_with("kg gaps: 0 untested scenarios, 4 dangling references\n"));
+    assert!(text.ends_with("kg gaps: 0 untested scenarios, 4 dangling references, 0 doc sections concepts may be missing\n"));
     assert_eq!(
         query::gaps_json(&gaps, &fixture())[0]["file"],
         "kg/concepts/broken.md"

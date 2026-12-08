@@ -26,6 +26,9 @@ documented_in:
   - doc:doc/jsonrpc_methods.md#minute_length-defaults-per-method
   - doc:doc/jsonrpc_methods.md#validation-rules
   - doc:doc/jsonrpc_methods.md#method-index
+  - doc:README.md#methods
+  - doc:README.md#validation-basepy-order
+  - doc:README.md#logging
 fixtures_in:
   - file:src/jsonrpc.rs
   - file:tests/http_server.rs

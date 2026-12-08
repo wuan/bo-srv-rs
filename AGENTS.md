@@ -36,11 +36,16 @@ fn merge_overlapping_is_transitive() { ... }
 ## Coupled files
 
 Before changing a file, run `cargo run -q -p kg -- impact <path>`. When it
-names a concept (`kg/concepts/`), read that file first: it lists everything
-that changes with it (requirements, tests, code, docs, fixtures, past
-decisions) and the rules that go with it. Concepts so far: the servicelog
-row, background vs. interactive queries, JSON-RPC method parameters, and
-settings.
+names a concept (`kg/concepts/`), read that file first: it lists what
+changes with it (requirements, tests, code, docs, fixtures, past decisions)
+and the rules that go with it. Treat the lists as a starting point, not a
+complete set: `cargo run -q -p kg -- gaps unlisted-doc` suggests doc sections
+a concept may be missing, and searching the docs for the parameter, setting
+or column you change finds the rest. Concepts so far: the servicelog row,
+background vs. interactive queries, JSON-RPC method parameters, and settings.
+
+`kg` is a dev-only tool: `cargo run -q -p kg` only builds it into `target/`,
+so it is fine to run while planning a change without editing anything.
 
 Before committing, run `cargo run -q -p kg -- lint --base origin/main`: a
 `stale-concept` note names each concept whose linked items, sections or
@@ -56,7 +61,7 @@ name; run it as `cargo run -q -p kg -- <command>`. IDs are typed:
 - Which requirements, scenarios and tests belong to code, a test or a spec: `kg trace <id>`.
 - What an ID links to, and where each link was found: `kg node <id>`.
 - An ID you do not know yet: `kg search <terms>`.
-- Scenarios without a test, references that do not resolve: `kg gaps`.
+- Scenarios without a test, references that do not resolve, doc sections a concept may be missing: `kg gaps`.
 
 Every command takes `--json`.
 

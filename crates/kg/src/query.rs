@@ -475,15 +475,19 @@ pub enum GapKind {
     Untested,
     /// An authored or `#[verifies]` reference whose target has no node.
     Dangling,
+    /// A doc section that may belong in a concept's `documented_in`
+    /// (a heuristic, see [`crate::doc_sections`]).
+    UnlistedDoc,
 }
 
 impl GapKind {
-    pub const ALL: [GapKind; 2] = [GapKind::Untested, GapKind::Dangling];
+    pub const ALL: [GapKind; 3] = [GapKind::Untested, GapKind::Dangling, GapKind::UnlistedDoc];
 
     pub fn name(self) -> &'static str {
         match self {
             GapKind::Untested => "untested",
             GapKind::Dangling => "dangling",
+            GapKind::UnlistedDoc => "unlisted-doc",
         }
     }
 
@@ -501,13 +505,14 @@ pub struct Gap {
     pub message: String,
 }
 
-/// Gaps of the given kinds (all when `kinds` is empty), untested first.
+/// Gaps of the given kinds (all when `kinds` is empty): untested, dangling,
+/// then unlisted doc sections, whose Markdown files are read from `root`.
 ///
 /// Scenarios that an active change removes (directly or with their
 /// requirement) need no test. Delta edges of changes are not checked for
 /// dangling targets: archived changes legitimately name requirements that
 /// were renamed or removed since.
-pub fn gaps(graph: &Graph, kinds: &[GapKind]) -> Vec<Gap> {
+pub fn gaps(graph: &Graph, root: &Path, kinds: &[GapKind]) -> Vec<Gap> {
     let wanted = |kind| kinds.is_empty() || kinds.contains(&kind);
     let mut gaps = Vec::new();
     if wanted(GapKind::Untested) {
@@ -563,6 +568,25 @@ pub fn gaps(graph: &Graph, kinds: &[GapKind]) -> Vec<Gap> {
             });
         }
     }
+    if wanted(GapKind::UnlistedDoc) {
+        let files = crate::doc_sections::cited_files(graph, root);
+        for suggestion in crate::doc_sections::suggest(graph, &files) {
+            let shared: Vec<String> = suggestion.shared.iter().map(|t| format!("`{t}`")).collect();
+            gaps.push(Gap {
+                kind: GapKind::UnlistedDoc,
+                id: suggestion.reference,
+                location: Some(Location {
+                    file: root.join(&suggestion.file),
+                    line: suggestion.line,
+                }),
+                message: format!(
+                    "maybe documents `{}`: shares {} with its documented_in sections",
+                    suggestion.concept,
+                    shared.join(", ")
+                ),
+            });
+        }
+    }
     gaps
 }
 
@@ -584,9 +608,10 @@ pub fn render_gaps(gaps: &[Gap], root: &Path) -> String {
     let count = |kind| gaps.iter().filter(|g| g.kind == kind).count();
     let _ = writeln!(
         out,
-        "kg gaps: {} untested scenarios, {} dangling references",
+        "kg gaps: {} untested scenarios, {} dangling references, {} doc sections concepts may be missing",
         count(GapKind::Untested),
-        count(GapKind::Dangling)
+        count(GapKind::Dangling),
+        count(GapKind::UnlistedDoc)
     );
     out
 }
@@ -815,11 +840,11 @@ mod tests {
     fn untested_skips_scenarios_an_active_change_removes() {
         let graph = graph();
         assert_eq!(
-            found(&gaps(&graph, &[GapKind::Untested])),
+            found(&gaps(&graph, Path::new("."), &[GapKind::Untested])),
             [(GapKind::Untested, "spec:c/a2")]
         );
         assert_eq!(
-            gaps(&graph, &[GapKind::Untested])[0].message,
+            gaps(&graph, Path::new("."), &[GapKind::Untested])[0].message,
             "no test; add #[verifies(\"c/a2\")] to the test that verifies it"
         );
 
@@ -832,7 +857,10 @@ mod tests {
             "spec:c/a2",
             Extractor::OpenSpec,
         );
-        assert_eq!(found(&gaps(&graph, &[GapKind::Untested])).len(), 1);
+        assert_eq!(
+            found(&gaps(&graph, Path::new("."), &[GapKind::Untested])).len(),
+            1
+        );
         // An active one does, also for the scenario alone.
         add_edge(
             &mut graph,
@@ -841,18 +869,18 @@ mod tests {
             "spec:c/a2",
             Extractor::OpenSpec,
         );
-        assert!(gaps(&graph, &[GapKind::Untested]).is_empty());
+        assert!(gaps(&graph, Path::new("."), &[GapKind::Untested]).is_empty());
     }
 
     #[test]
     fn dangling_ignores_change_deltas() {
         let graph = graph();
         assert_eq!(
-            found(&gaps(&graph, &[GapKind::Dangling])),
+            found(&gaps(&graph, Path::new("."), &[GapKind::Dangling])),
             [(GapKind::Dangling, "spec:c/gone")]
         );
         assert_eq!(
-            found(&gaps(&graph, &[])),
+            found(&gaps(&graph, Path::new("."), &[])),
             [
                 (GapKind::Untested, "spec:c/a2"),
                 (GapKind::Dangling, "spec:c/gone")
@@ -864,6 +892,7 @@ mod tests {
     fn gap_kinds_parse() {
         assert_eq!(GapKind::parse("untested"), Some(GapKind::Untested));
         assert_eq!(GapKind::parse("dangling"), Some(GapKind::Dangling));
+        assert_eq!(GapKind::parse("unlisted-doc"), Some(GapKind::UnlistedDoc));
         assert_eq!(GapKind::parse("other"), None);
     }
 
