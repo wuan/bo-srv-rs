@@ -25,6 +25,7 @@ documented_in:
   - doc:README.md#configuration
   - doc:README.md#enabling-and-location
   - doc:doc/service_setup.md#configuration
+  - doc:README.md#metrics
 fixtures_in:
   - file:src/config.rs
   - file:src/bin/bo-webservice.rs

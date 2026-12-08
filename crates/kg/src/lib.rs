@@ -9,6 +9,7 @@
 pub mod build;
 pub mod concepts;
 pub mod decisions;
+pub mod doc_sections;
 pub mod graph;
 pub mod impact;
 pub mod links;

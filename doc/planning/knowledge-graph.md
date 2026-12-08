@@ -591,6 +591,56 @@ Findings:
 
 Decision: **shrink**. More extractors, a code-graph source and a DB backend wait until a better E4 shows a benefit. Concretely, that means vaguer, cross-cutting task texts (one sentence, e.g. "also log cluster requests"), at least three runs per cell, trees with `#[verifies]` links (changes after #94), and de-leaking checked with `kg lint` *and* by grepping for the escaped forms. `kg lint` (CI), the concept notes, and `kg trace`/`kg gaps` keep their value independent of this result; they did not need E4 to justify them.
 
+### 7.5 E4 proper: one-sentence tasks, 3 runs per cell (2026-12-07)
+
+Setup, changed from the pilot as §7.4 asked:
+
+- **Tasks:** four of the six fixes in #101, each as one sentence that names the symptom, not the fix. Ground truth is the non-OpenSpec, non-`kg/` files of the matching sub-commit (`9a5b2d8`, `5b61d37`), split by hunk:
+
+  | Task | Text | Ground truth |
+  | --- | --- | --- |
+  | T1 | When a StatsD prefix is configured, the service's metrics and the importers' metrics end up under the same name; fix this. | `src/metrics.rs`, `src/config.rs`, `src/cli/mod.rs`, `src/bin/bo-webservice.rs`, `README.md`, `doc/service_setup.md` |
+  | T2 | Requests refused because an argument is not an integer should be logged as BLOCKED, like other refused requests. | `src/service.rs`, `README.md`, `doc/jsonrpc_methods.md` |
+  | T3 | A JSON-RPC request that sends null for an optional parameter should get that parameter's default. | `src/jsonrpc.rs`, `README.md`, `doc/jsonrpc_methods.md` |
+  | T4 | If ./blitzortung.conf exists but cannot be read, /etc/blitzortung.conf should still be tried. | `src/config.rs`, `README.md`, `doc/service_setup.md` |
+
+- **Tree:** `d8b74ef` (parent of #101), exported with `git archive`, so there was **no git history** to leak from. It has `#[verifies]` links (66/66) and the concepts as they were before the fix, so **no de-leaking was needed**. Both arms lack `doc/planning/knowledge-graph.md`. Arm A also has no `kg/`, no `crates/kg`, and no `kg` sections in `AGENTS.md` or `README.md`; arm B has everything, with `kg` prebuilt.
+- **Agents:** read-only Explore agents, "very thorough", **3 runs per task and arm** (24 runs), identical prompts apart from the directory. Deliverable as in the pilot: files to edit, excluding `openspec/`.
+- **Scoring:** recall against the ground truth. Concept files that arm B proposed are counted separately, since arm A has none.
+
+| Task | Recall A (3 runs) | Recall B (3 runs) | Tokens A / B (mean) | Tool calls A / B | Time A / B |
+| --- | --- | --- | --- | --- | --- |
+| T1 | 3, 3, 3 of 6 | 2, 4, 3 of 6 | 39k / 54k | 8.7 / 13.3 | 65 s / 96 s |
+| T2 | 3, 3, 3 of 3 | 3, 2, 3 of 3 | 50k / 56k | 12.0 / 14.7 | 66 s / 84 s |
+| T3 | 3, 3, 3 of 3 | 2, 2, 2 of 3 | 41k / 50k | 10.7 / 10.0 | 59 s / 65 s |
+| T4 | 2, 2, 3 of 3 | 3, 3, 3 of 3 | 33k / 37k | 7.3 / 10.3 | 44 s / 52 s |
+| **All** | **34/45 (76%)** | **32/45 (71%)** | **41k / 49k (+21%)** | **9.7 / 12.1** | **58 s / 74 s** |
+
+Extra files were rare in both arms and always defensible: doc comments and a dispatch test in `src/jsonrpc.rs` and `src/transport.rs` for T2, and an optional test in `src/service.rs` for T3. Arm B proposed updating the concept in 11 of 12 runs. The real change updated the concept in all four tasks.
+
+Findings:
+
+1. **Still no measurable benefit for file discovery.** Overall recall is 71% with `kg` vs. 76% without, at about 21% more tokens and 27% more time. The difference is within noise, but it does not point towards `kg`.
+2. **The concepts move recall in both directions, depending on what they list.** On T4, arm B found `README.md` in 3 of 3 runs (arm A in 1 of 3) because `con:settings` lists `README.md#configuration` in `documented_in`. On T3, arm B missed `README.md` in 3 of 3 runs (arm A found it in 3 of 3): `con:rpc-method-parameters` lists only `doc/jsonrpc_methods.md` sections, and the agents read that list as complete and called the README's "Validation" bullet optional. **An incomplete concept is worse than none**, the risk named in §8, now measured. The README's *Validation (base.py order)*, *Logging* and method-table sections belong in that concept's `documented_in`.
+3. **T1 measures design choice, not discovery.** 5 of 6 runs per arm chose a new `import_prefix` setting rather than the real design (prefix holds the common part, each tool appends its name). That design does not touch `src/metrics.rs` or `src/bin/bo-webservice.rs`, which no run listed. A vague task with several valid designs does not have one file set to score against. Future tasks should have one obvious fix, or be scored against the agent's own design.
+4. **The `kg` CLI was used only part of the time.** In arm B, some runs ran `kg impact`. One was denied by the permission classifier (`cargo run` builds) and two chose not to build, so those three read the concept files by hand. Most of the effect came from the concept *files*, not from the graph queries.
+5. **Shared hint in both arms:** the archived `specify-rpc-parameters-and-settings/design.md` lists all four behaviours as "questionable, left unspecified". Most runs in both arms found it, which explains the high baseline on T2–T4 (the baseline is the arm without `kg`). It is historical truth, not a leak, but it leaves little headroom.
+6. **Maintenance behaviour is the clearest gain:** arm B proposed the concept update in 11/12 runs, usually citing the `stale-concept` lint. Arm A cannot do this.
+
+Decision: **stay at shrink.** Two runs of E4 now show no benefit for file discovery, so investing in more extractors, a code graph or a DB backend is not justified by E4. Concrete follow-ups:
+
+- Complete `documented_in` of `con:rpc-method-parameters` with the README sections. **Done (2026-12-08):** `README.md#methods`, `#validation-basepy-order` and `#logging`.
+- Consider a `kg lint` check that suggests doc sections mentioning a concept's `defined_by` items but not listed. That is cheap, and it addresses the failure mode in finding 2. **Done (2026-12-08), as `kg gaps unlisted-doc` rather than a lint note:**
+  - **What it does:** it suggests sections of the Markdown files concepts already cite that share at least three *distinctive* backticked terms with the sections a concept lists (`crates/kg/src/doc_sections.rs`). A term counts when it is compound (it contains `_`, `.`, `:` or a digit) and occurs in at most eight sections.
+  - **Why not the code names:** matching `defined_by` names would not have helped. The README's *Validation* section names none of them, only parameters such as `grid_base_length` and helpers such as `__to_int`.
+  - **Why `kg gaps`:** precision is about half, too noisy for CI annotations.
+  - **Replayed on the E4 tree (`d8b74ef`):** it suggests `README.md#methods` and `#validation-basepy-order` for `con:rpc-method-parameters`, two of the three sections arm B missed. On the current tree it suggests `README.md#metrics` for `con:settings`, which T1's real change edited; that section is now listed.
+  - **Caveat:** the cutoff of eight was picked on this replay (six found only `#methods`, ten doubled the noise).
+- Make `kg` usable without a build in agent sessions, e.g. a prebuilt binary on `PATH` documented in `AGENTS.md`. **Partly done (2026-12-08):**
+  - **`AGENTS.md`:** it now says `cargo run -q -p kg` only builds the dev tool into `target/` and is fine while planning a change. Two of the E4 runs had skipped `kg` for fear of building.
+  - **Still open:** the third run was stopped by Claude Code's permission check, which `AGENTS.md` cannot change. That needs a project permission rule.
+  - **Concept lists:** `AGENTS.md` also no longer says a concept lists "everything" that changes with it. It points to `kg gaps unlisted-doc` instead, since agents had taken the lists as complete.
+
 ---
 
 ## 8. Open questions and risks
@@ -627,7 +677,7 @@ E4 should compare against it, not against nothing.
 | 1 | Schema v0 + hand-built `kg/` for one change (E1). **Done** (§7.2): schema revised in §3, `kg/` format plus two concepts. Q1, Q2 (for the modelled area) and Q4 are answerable; Q3 and Q6 are partial and need Phase 2 work (git extractor, `cargo doc` broken-link check); Q5 is answered by `kg lint` now that its Python half is dropped. ~21% of references must be authored, the rest are derivable | schema covers Q1–Q6 for that change |
 | 2 | `kg` CLI: extractors + in-memory graph + `kg lint` in CI (E2); `spec-link` macro + bootstrap `#[verifies]` links (E5). **Done:** `spec-link`, all 29 scenarios linked, `kg lint` for spec ↔ test links in CI. **Done (2026-12-01):** `kg lint` checks `kg/concepts/` files: front-matter subset, `id`/`type`, field vocabulary, and resolution of every reference kind; decisions are extracted from `design.md` (bold leads and "decided:" Non-Goals). `kg impact <concept or path>` combines authored links with derived ones (scenarios of linked requirements, `#[verifies]` tests, changes whose delta specs touch them and their decisions, related concepts); on `con:servicelog-row` it reaches 13 of the 14 files of `f60ce37` (all but `src/stats/mod.rs`, which needs a code graph) and derives 7 decisions the concept does not list. Decisions are also `###` headings under `## Decisions` (found in `allow-ios-user-agent`). Concepts for JSON-RPC method parameters and settings (§7.3: nothing derivable without OpenSpec coverage or a code graph); `cargo doc` broken-link check in CI. OpenSpec capabilities `rpc-parameters` and `settings`, all 66 scenarios linked. **Done (2026-12-07):** the six behaviours left unspecified, fixed and specified by `fix-rpc-parameter-defaults-and-logging` and `split-statsd-prefix-and-harden-settings` (#101). **Open:** a code-graph source for `consumed_by`; further extractors (backtick refs, `tasks.md` paths, git co-change). **Done (2026-12-06):** the in-memory graph (`crates/kg/src/graph.rs`, extractors in `build.rs`): nodes and edges with provenance (extractor, file, line), `kg build` writes it to `target/kg/graph.json` (269 nodes, 405 edges, no dangling edges on this repo; under a second in a debug build, so commands build it in memory and the file is only an export). `kg impact` traverses the graph, with output identical to before on all four concepts; `kg lint` still checks the sources directly, since its checks are about the text, not the graph | lint is green and useful on its own |
 | 3 | CLI commands from §5.1 on the in-memory graph, documented in `AGENTS.md` (no MCP server, decision at the top). **Done (2026-12-07):** `kg node`, `kg trace`, `kg gaps`, `kg search`, `--json` on every query command and on `kg impact`, and a `Knowledge graph` section in `AGENTS.md`; the graph gained an incoming-edge index and a change status (`active`/`archived`). **Open:** `kg context` (a bounded neighbourhood with an output budget; `kg impact` covers concepts meanwhile), `kg query` (only with a DB backend), `kg propose-link` (Phase 5) | Q1–Q6 answerable from the CLI |
-| 4 | Agent A/B evaluation (E4) with the CLI. **Pilot done (2026-12-07, §7.4):** two archived changes, one run per arm; no measurable benefit for file discovery (T1 11/14 vs. 10/14, T2 6/7 vs. 6/7), qualitative help from concept prose. Result: **shrink**: no new extractors or DB until a better-designed E4 (vaguer tasks, ≥ 3 runs per cell, trees with `#[verifies]` links) shows a benefit | go / shrink / stop |
+| 4 | Agent A/B evaluation (E4) with the CLI. **Pilot done (2026-12-07, §7.4):** two archived changes, one run per arm; no measurable benefit for file discovery (T1 11/14 vs. 10/14, T2 6/7 vs. 6/7), qualitative help from concept prose. Result: **shrink**: no new extractors or DB until a better-designed E4 (vaguer tasks, ≥ 3 runs per cell, trees with `#[verifies]` links) shows a benefit. **E4 done (2026-12-07, §7.5):** four one-sentence tasks from #101, 3 runs per cell, history-free trees with `#[verifies]` links: recall 76% without `kg` vs. 71% with, +21% tokens; concepts helped where `documented_in` was complete (T4) and hurt where it was not (T3). Result: **stay at shrink** | go / shrink / stop |
 | 5 | Only on "go": DB backend spike (E3) if agents need ad-hoc queries; workflow integration: OpenSpec rules, `kg propose-link`, reuse for other repos | backend decision |
 
 ---

@@ -99,7 +99,8 @@ struct TraceArgs {
 
 #[derive(Args)]
 struct GapsArgs {
-    /// Only these kinds: `untested`, `dangling`. Default: all.
+    /// Only these kinds: `untested`, `dangling`, `unlisted-doc` (doc
+    /// sections a concept may be missing; a heuristic). Default: all.
     kinds: Vec<String>,
     #[command(flatten)]
     project: ProjectArgs,
@@ -200,12 +201,13 @@ fn main() -> ExitCode {
                 .kinds
                 .iter()
                 .map(|k| {
-                    kg::query::GapKind::parse(k)
-                        .ok_or_else(|| format!("unknown gap kind `{k}` (untested, dangling)"))
+                    kg::query::GapKind::parse(k).ok_or_else(|| {
+                        format!("unknown gap kind `{k}` (untested, dangling, unlisted-doc)")
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>();
             query("gaps", &args.project, |graph, root| {
-                let gaps = kg::query::gaps(graph, &kinds?);
+                let gaps = kg::query::gaps(graph, root, &kinds?);
                 Ok(Output {
                     text: kg::query::render_gaps(&gaps, root),
                     json: kg::query::gaps_json(&gaps, root),
