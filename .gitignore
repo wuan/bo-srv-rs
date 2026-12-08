@@ -7,3 +7,7 @@ config.yml
 # Local coverage reports (cargo tarpaulin / llvm-cov).
 /cobertura.xml
 /tarpaulin-report.json
+
+.agents
+.opencode
+.claude

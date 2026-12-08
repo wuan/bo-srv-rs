@@ -636,9 +636,9 @@ Decision: **stay at shrink.** Two runs of E4 now show no benefit for file discov
   - **Why `kg gaps`:** precision is about half, too noisy for CI annotations.
   - **Replayed on the E4 tree (`d8b74ef`):** it suggests `README.md#methods` and `#validation-basepy-order` for `con:rpc-method-parameters`, two of the three sections arm B missed. On the current tree it suggests `README.md#metrics` for `con:settings`, which T1's real change edited; that section is now listed.
   - **Caveat:** the cutoff of eight was picked on this replay (six found only `#methods`, ten doubled the noise).
-- Make `kg` usable without a build in agent sessions, e.g. a prebuilt binary on `PATH` documented in `AGENTS.md`. **Partly done (2026-12-08):**
+- Make `kg` usable without a build in agent sessions, e.g. a prebuilt binary on `PATH` documented in `AGENTS.md`. **Done (2026-12-08):**
   - **`AGENTS.md`:** it now says `cargo run -q -p kg` only builds the dev tool into `target/` and is fine while planning a change. Two of the E4 runs had skipped `kg` for fear of building.
-  - **Still open:** the third run was stopped by Claude Code's permission check, which `AGENTS.md` cannot change. That needs a project permission rule.
+  - **Permission check, as a per-user setting:** the third run was stopped by Claude Code's permission check, which `AGENTS.md` cannot change. The fix is an allow rule for `cargo run -q -p kg -- *` and `cargo run -p kg -- *` in the user's own Claude Code settings. It is deliberately **not checked in**: the repository stays tool-agnostic and `.claude/` is gitignored. Whoever runs the next E4 has to set the rule up locally first, so the `kg` arm is not blocked again.
   - **Concept lists:** `AGENTS.md` also no longer says a concept lists "everything" that changes with it. It points to `kg gaps unlisted-doc` instead, since agents had taken the lists as complete.
 
 ### 7.6 codebase-memory-mcp as a source for `consumed_by` (2026-12-08)
