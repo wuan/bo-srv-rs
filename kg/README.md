@@ -53,6 +53,7 @@ linted.
 | `defined_by` | the code item that implements the concept's rule |
 | `produced_by` / `consumed_by` | code items or binaries that write / read the concept |
 | `documented_in` | docs that must be updated when the concept changes |
+| `not_documented_in` | doc sections reviewed and found unrelated, so `kg gaps unlisted-doc` stops suggesting them; a dismissal, not a link: `kg impact`, `kg trace` and `stale-concept` ignore it, `kg lint` warns when a section is in both lists |
 | `fixtures_in` | files with literal examples (test data) that break when the concept changes |
 | `decided_in` | decisions that shaped the concept |
 | `related` | other concepts an impact analysis should also visit |

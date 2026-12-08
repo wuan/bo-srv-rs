@@ -197,6 +197,25 @@ fn trace_rejects_nodes_without_a_path_to_requirements() {
 }
 
 #[test]
+fn dismissed_sections_are_shown_but_not_followed() {
+    let graph = graph();
+    // `con:other` dismisses the section: `kg node` shows that ...
+    let view = query::node(&graph, "doc:README.md#get_things").unwrap();
+    let incoming: Vec<(EdgeKind, &str)> = view
+        .incoming
+        .iter()
+        .map(|e| (e.kind, e.from.as_str()))
+        .collect();
+    assert_eq!(incoming, [(EdgeKind::NotDocumentedIn, "con:other")]);
+    // ... but `kg trace` does not follow it.
+    let err = query::trace(&graph, "doc:README.md#get_things").unwrap_err();
+    assert!(
+        err.starts_with("no concept links `doc:README.md#get_things`"),
+        "{err}"
+    );
+}
+
+#[test]
 fn gaps_list_the_dangling_references_of_the_broken_concept() {
     let graph = graph();
     let gaps = query::gaps(&graph, &fixture(), &[]);
@@ -211,6 +230,7 @@ fn gaps_list_the_dangling_references_of_the_broken_concept() {
             (GapKind::Dangling, "spec:demo/things-merg", 6),
             (GapKind::Dangling, "fn:things::missing", 10),
             (GapKind::Dangling, "doc:README.md#missing", 12),
+            (GapKind::Dangling, "doc:README.md#missing", 16),
         ]
     );
     assert!(query::gaps(&graph, &fixture(), &[GapKind::Untested]).is_empty());
@@ -222,7 +242,7 @@ fn gaps_list_the_dangling_references_of_the_broken_concept() {
         ),
         "{text}"
     );
-    assert!(text.ends_with("kg gaps: 0 untested scenarios, 4 dangling references, 0 doc sections concepts may be missing\n"));
+    assert!(text.ends_with("kg gaps: 0 untested scenarios, 5 dangling references, 0 doc sections concepts may be missing\n"));
     assert_eq!(
         query::gaps_json(&gaps, &fixture())[0]["file"],
         "kg/concepts/broken.md"

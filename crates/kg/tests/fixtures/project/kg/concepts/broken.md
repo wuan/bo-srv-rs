@@ -12,6 +12,8 @@ documented_in:
   - doc:README.md#missing
 links_to:
   - con:demo
+not_documented_in:
+  - doc:README.md#missing
 ---
 
 Every line above has a problem.

@@ -185,6 +185,7 @@ pub fn trace<'g>(graph: &'g Graph, id: &str) -> Result<Trace<'g>, String> {
         _ => {
             let concepts: Vec<&str> = graph
                 .incoming(id)
+                .filter(|e| !e.kind.is_dismissal())
                 .filter(|e| graph.node(&e.from).is_some_and(|n| n.kind == NodeKind::Concept))
                 .map(|e| e.from.as_str())
                 .collect();

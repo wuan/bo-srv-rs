@@ -129,7 +129,7 @@ pub fn concepts_referencing(graph: &Graph, resolver: &Resolver, target: &str) ->
         .filter(|concept| {
             graph
                 .outgoing(&concept.id)
-                .filter(|edge| edge.kind != EdgeKind::Capability)
+                .filter(|edge| edge.kind != EdgeKind::Capability && !edge.kind.is_dismissal())
                 .any(|edge| {
                     edge.to == target
                         || target_file.as_ref().is_some_and(|file| {

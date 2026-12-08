@@ -250,7 +250,8 @@ const LINKS_PER_FILE: usize = 3;
 
 /// One `stale-concept` note per concept with a link whose target `changed`
 /// touches ([`span`]), unless the concept file changed too. `related` links
-/// are not followed: a related concept has its own note.
+/// are not followed: a related concept has its own note. Dismissals
+/// (`not_documented_in`) are not links at all.
 pub fn stale_concepts(graph: &Graph, root: &Path, changed: &Changes, base: &str) -> Vec<Finding> {
     let mut texts: HashMap<String, Option<String>> = HashMap::new();
     let mut findings = Vec::new();
@@ -264,7 +265,7 @@ pub fn stale_concepts(graph: &Graph, root: &Path, changed: &Changes, base: &str)
         // Changed file -> links into it, in edge order.
         let mut hits: Vec<(String, Vec<String>)> = Vec::new();
         for edge in graph.outgoing(&concept.id) {
-            if edge.kind == EdgeKind::Related {
+            if edge.kind == EdgeKind::Related || edge.kind.is_dismissal() {
                 continue;
             }
             let Some(node) = graph.node(&edge.to) else {
@@ -394,6 +395,14 @@ mod tests {
         // `con:other` is related to `con:demo`, but its own file changing
         // says nothing about `con:demo`.
         assert!(notes(&["kg/concepts/other.md"]).is_empty());
+    }
+
+    #[test]
+    fn dismissed_sections_do_not_count() {
+        // `con:other` dismisses `doc:README.md#get_things`; only the concepts
+        // that link README.md are flagged.
+        let names: Vec<String> = notes(&["README.md"]).into_iter().map(|n| n.0).collect();
+        assert_eq!(names, ["broken.md", "demo.md"]);
     }
 
     #[test]

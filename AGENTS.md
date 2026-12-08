@@ -40,7 +40,8 @@ names a concept (`kg/concepts/`), read that file first: it lists what
 changes with it (requirements, tests, code, docs, fixtures, past decisions)
 and the rules that go with it. Treat the lists as a starting point, not a
 complete set: `cargo run -q -p kg -- gaps unlisted-doc` suggests doc sections
-a concept may be missing, and searching the docs for the parameter, setting
+a concept may be missing (add each one that fits to `documented_in`, and
+list one that does not under `not_documented_in`), and searching the docs for the parameter, setting
 or column you change finds the rest. Concepts so far: the servicelog row,
 background vs. interactive queries, JSON-RPC method parameters, and settings.
 

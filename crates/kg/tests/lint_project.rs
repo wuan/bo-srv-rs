@@ -43,9 +43,11 @@ fn reports_every_concept_problem_and_nothing_for_the_valid_concept() {
         ("broken.md", 8, "invalid-concept"), // scalar where a list belongs
         ("broken.md", 10, "broken-ref"),     // missing Rust item
         ("broken.md", 12, "broken-ref"),     // missing doc anchor
+        ("broken.md", 16, "broken-ref"),     // missing doc anchor, dismissed
         ("unparsable.md", 3, "invalid-concept"), // nested mapping
         ("broken.md", 7, "unexpected-ref-kind"), // doc: under specified_by
         ("broken.md", 13, "unknown-field"),  // links_to
+        ("broken.md", 16, "conflicting-ref"), // documented and dismissed
     ]
     .into_iter()
     .map(|(file, line, code)| (file.to_string(), line, code))
@@ -65,8 +67,8 @@ fn reports_every_concept_problem_and_nothing_for_the_valid_concept() {
 #[test]
 fn counts_concepts_and_references() {
     let report = run();
-    assert_eq!((report.concepts, report.references), (4, 14));
-    assert!(report.summary().contains("14 references in 4 concepts;"));
+    assert_eq!((report.concepts, report.references), (4, 16));
+    assert!(report.summary().contains("16 references in 4 concepts;"));
 }
 
 #[test]

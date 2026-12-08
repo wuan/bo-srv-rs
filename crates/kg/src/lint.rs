@@ -221,6 +221,7 @@ const LIST_FIELDS: &[(&str, &[&str])] = &[
     ("produced_by", &["fn", "type", "const", "bin", "file"]),
     ("consumed_by", &["fn", "type", "const", "bin", "file"]),
     ("documented_in", &["doc"]),
+    ("not_documented_in", &["doc"]),
     ("fixtures_in", &["file"]),
     ("decided_in", &["dec", "chg"]),
     ("related", &["con"]),
@@ -349,6 +350,25 @@ fn lint_concept(report: &mut Report, resolver: &Resolver, concept: &Concept) {
                         .join(", ")
                 ),
             ),
+        }
+    }
+
+    // A section is either documented or dismissed, not both.
+    let items = |key| match concept.field(key).map(|f| &f.value) {
+        Some(Value::List(items)) => items.as_slice(),
+        _ => &[],
+    };
+    for item in items("not_documented_in") {
+        if items("documented_in").iter().any(|i| i.text == item.text) {
+            finding(
+                Severity::Warning,
+                "conflicting-ref",
+                item.line,
+                format!(
+                    "`{}` is in both `documented_in` and `not_documented_in`; keep one",
+                    item.text
+                ),
+            );
         }
     }
     report.references += references;

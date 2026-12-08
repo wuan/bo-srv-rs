@@ -105,6 +105,10 @@ pub enum EdgeKind {
     ProducedBy,
     ConsumedBy,
     DocumentedIn,
+    /// A doc section reviewed and found not to document the concept, so
+    /// `kg gaps unlisted-doc` stops suggesting it. A dismissal, not a link:
+    /// see [`EdgeKind::is_dismissal`].
+    NotDocumentedIn,
     FixturesIn,
     DecidedIn,
     Related,
@@ -125,6 +129,7 @@ impl EdgeKind {
             EdgeKind::ProducedBy => "PRODUCED_BY",
             EdgeKind::ConsumedBy => "CONSUMED_BY",
             EdgeKind::DocumentedIn => "DOCUMENTED_IN",
+            EdgeKind::NotDocumentedIn => "NOT_DOCUMENTED_IN",
             EdgeKind::FixturesIn => "FIXTURES_IN",
             EdgeKind::DecidedIn => "DECIDED_IN",
             EdgeKind::Related => "RELATED",
@@ -139,6 +144,7 @@ impl EdgeKind {
             "produced_by" => EdgeKind::ProducedBy,
             "consumed_by" => EdgeKind::ConsumedBy,
             "documented_in" => EdgeKind::DocumentedIn,
+            "not_documented_in" => EdgeKind::NotDocumentedIn,
             "fixtures_in" => EdgeKind::FixturesIn,
             "decided_in" => EdgeKind::DecidedIn,
             "related" => EdgeKind::Related,
@@ -155,12 +161,21 @@ impl EdgeKind {
             EdgeKind::ProducedBy => "produced_by",
             EdgeKind::ConsumedBy => "consumed_by",
             EdgeKind::DocumentedIn => "documented_in",
+            EdgeKind::NotDocumentedIn => "not_documented_in",
             EdgeKind::FixturesIn => "fixtures_in",
             EdgeKind::DecidedIn => "decided_in",
             EdgeKind::Related => "related",
             EdgeKind::Capability => "capability",
             _ => return None,
         })
+    }
+
+    /// Whether the edge records that its target does *not* belong to the
+    /// concept (`not_documented_in`). Queries that follow a concept's links
+    /// (`kg impact`, `kg trace`, `stale-concept`) skip these edges; `kg lint`
+    /// still resolves them and `kg node` shows them.
+    pub fn is_dismissal(self) -> bool {
+        self == EdgeKind::NotDocumentedIn
     }
 }
 
@@ -495,6 +510,7 @@ mod tests {
             "produced_by",
             "consumed_by",
             "documented_in",
+            "not_documented_in",
             "fixtures_in",
             "decided_in",
             "related",
@@ -506,6 +522,8 @@ mod tests {
         }
         assert_eq!(EdgeKind::of_field("title"), None);
         assert_eq!(EdgeKind::Verifies.field(), None);
+        assert!(EdgeKind::NotDocumentedIn.is_dismissal());
+        assert!(!EdgeKind::DocumentedIn.is_dismissal());
     }
 
     #[test]

@@ -199,6 +199,12 @@ fn finds_concepts_by_path_or_reference() {
         run("src/lib.rs", 0).unwrap_err(),
         "no concept references `src/lib.rs`"
     );
+    // A dismissal is not a reference: `con:other` dismisses the section, so
+    // only the concepts linking other README.md sections are found.
+    assert_eq!(
+        concepts("doc:README.md#get_things"),
+        ["con:broken", "con:demo"]
+    );
     assert!(run("con:missing", 0)
         .unwrap_err()
         .starts_with("no concept `con:missing`"));

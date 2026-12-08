@@ -7,7 +7,9 @@
 //! [`MIN_SHARED_TERMS`] *distinctive* backticked terms with the sections the
 //! concept lists. A term is distinctive when it occurs in at most
 //! [`MAX_TERM_SECTIONS`] sections of those files. The result is a suggestion
-//! for a human or agent to judge, not an error.
+//! for a human or agent to judge, not an error. A section judged not to
+//! belong is listed under the concept's `not_documented_in` and no longer
+//! suggested for it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -134,6 +136,10 @@ pub fn suggest(graph: &Graph, files: &BTreeMap<String, String>) -> Vec<Suggestio
             .outgoing_of(&concept.id, EdgeKind::DocumentedIn)
             .map(|e| e.to.as_str())
             .collect();
+        let dismissed: BTreeSet<&str> = graph
+            .outgoing_of(&concept.id, EdgeKind::NotDocumentedIn)
+            .map(|e| e.to.as_str())
+            .collect();
         let vocabulary: BTreeMap<&str, f64> = all
             .iter()
             .filter(|(file, section)| listed.contains(reference(file, section).as_str()))
@@ -146,8 +152,10 @@ pub fn suggest(graph: &Graph, files: &BTreeMap<String, String>) -> Vec<Suggestio
         let mut found: Vec<Suggestion> = all
             .iter()
             .filter(|(file, section)| {
+                let id = reference(file, section);
                 !SKIPPED_ANCHORS.contains(&section.anchor.as_str())
-                    && !listed.contains(reference(file, section).as_str())
+                    && !listed.contains(id.as_str())
+                    && !dismissed.contains(id.as_str())
             })
             .filter_map(|(file, section)| {
                 let shared: Vec<String> = section
@@ -278,6 +286,24 @@ mod tests {
             ["grid_base_length", "interval_count", "minute_length"]
         );
         assert_eq!((found[0].concept.as_str(), found[0].line), ("con:c", 3));
+    }
+
+    #[test]
+    fn dismissed_sections_are_not_suggested() {
+        let mut graph = concept_graph(&["doc:README.md#listed"]);
+        graph.add_edge(Edge {
+            from: "con:c".into(),
+            kind: EdgeKind::NotDocumentedIn,
+            to: "doc:README.md#related".into(),
+            provenance: Provenance {
+                extractor: Extractor::Authored,
+                location: Location {
+                    file: "kg/concepts/c.md".into(),
+                    line: 4,
+                },
+            },
+        });
+        assert!(suggest(&graph, &files()).is_empty());
     }
 
     #[test]
