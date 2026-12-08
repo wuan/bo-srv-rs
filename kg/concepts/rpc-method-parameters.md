@@ -35,6 +35,9 @@ documented_in:
   - doc:README.md#methods
   - doc:README.md#validation-basepy-order
   - doc:README.md#logging
+not_documented_in:
+  - doc:doc/jsonrpc_methods.md#grid-object
+  - doc:README.md#usage-logging
 fixtures_in:
   - file:src/jsonrpc.rs
   - file:tests/http_server.rs

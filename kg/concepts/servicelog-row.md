@@ -27,6 +27,11 @@ documented_in:
   - doc:doc/service_setup.md#logs
   - doc:doc/jsonrpc_methods.md#get_global_clusters
   - doc:doc/jsonrpc_methods.md#get_local_clusters
+not_documented_in:
+  - doc:README.md#methods
+  - doc:README.md#metrics
+  - doc:doc/jsonrpc_methods.md#method-index
+  - doc:doc/jsonrpc_methods.md#validation-rules
 fixtures_in:
   - file:src/service_log.rs
   - file:src/stats/tests.rs
