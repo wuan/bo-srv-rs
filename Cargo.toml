@@ -83,7 +83,7 @@ rand = "0.10"
 
 # gzip response compression in the HTTP transport (txjsonrpc `handle_compression`).
 flate2 = "1"
-deadpool-postgres = { version = "0.14", features = ["rt_tokio_1"] }
+deadpool-postgres = { version = "0.15", features = ["rt_tokio_1"] }
 
 # Pure-Rust MaxMind DB reader for the in-process usage-log consumer's GeoIP
 # lookup (replaces the Python `geoip2` reader).  Lookups are best-effort: a
