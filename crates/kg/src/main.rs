@@ -242,6 +242,17 @@ struct Output {
     json: serde_json::Value,
 }
 
+/// Prints a warning when `target/kg/index.scip` is older than the newest
+/// file under `src/`.
+fn warn_if_stale_scip(root: &std::path::Path) {
+    if kg::scip::index_exists(root) && kg::scip::is_stale(root) {
+        eprintln!(
+            "kg: warning: target/kg/index.scip is older than the newest file under src/; \
+             regenerate with `rust-analyzer scip . --output target/kg/index.scip`"
+        );
+    }
+}
+
 /// Builds the graph, runs `run` on it and prints its text or JSON. Exits
 /// with 2 when the project cannot be read or `run` fails.
 fn query(
@@ -271,6 +282,7 @@ fn query(
 }
 
 fn build(args: BuildArgs) -> ExitCode {
+    warn_if_stale_scip(&args.root);
     let options = kg::BuildOptions {
         root: args.root.clone(),
         scan: args.scan,
@@ -302,6 +314,7 @@ fn build(args: BuildArgs) -> ExitCode {
 }
 
 fn impact(args: ImpactArgs) -> ExitCode {
+    warn_if_stale_scip(&args.root);
     let options = kg::ImpactOptions {
         root: args.root.clone(),
         scan: args.scan,

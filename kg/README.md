@@ -62,4 +62,25 @@ linted.
 Not authored, because they can be derived: the changes that touched a concept
 (from OpenSpec deltas of its `specified_by` requirements and from git), the
 tests verifying it (from `#[verifies]`), and the callers of its code items
-(from a code graph).
+(from a SCIP code graph, see below).
+
+## Extractors
+
+| Extractor | Source | Nodes | Edges |
+| --- | --- | --- | --- |
+| `openspec` | `openspec/specs/`, active-change delta specs | Capability, Requirement, Scenario | `HAS_REQUIREMENT`, `HAS_SCENARIO` |
+| `openspec` | `openspec/changes/` and its archive | Change | `MODIFIES`, `REMOVES` |
+| `design` | each change's `design.md` | Decision | `HAS_DECISION` |
+| `verifies` | `#[verifies]` in scanned sources | Test | `VERIFIES` |
+| `authored` | `kg/concepts/` | Concept, plus resolving targets | `CAPABILITY`, the link fields |
+| `scip` | `target/kg/index.scip` (rust-analyzer SCIP export) | Item nodes for referenced symbols | `REFERENCES`, `CALLS` |
+
+`CALLS` edges are a subset of `REFERENCES`: an occurrence is a call when the
+character after the symbol in the source is `(` (skipping whitespace).
+
+The `scip` extractor reads `target/kg/index.scip` when it exists (produced by
+`rust-analyzer scip . --output target/kg/index.scip`, ~21 s on this repo) and
+adds `REFERENCES` edges from each occurrence's enclosing symbol to the
+referenced symbol. `kg` warns when the index is older than the newest file
+under `src/` (stale index). `kg lint` does not check `REFERENCES` edges: they
+come from the compiler's own resolution, not from human-authored text.

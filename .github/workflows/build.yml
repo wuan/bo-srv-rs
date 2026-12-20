@@ -93,7 +93,7 @@ jobs:
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          components: clippy
+          components: clippy, rust-analyzer
 
       - name: Install system build dependencies
         run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config
@@ -127,6 +127,12 @@ jobs:
           key: ${{ runner.os }}-cargo-build-llvm-cov-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-build-llvm-cov-
+
+      # Export a SCIP index so `kg lint` and `kg impact` see REFERENCES
+      # edges from the code graph. Cached under target/kg/ alongside the
+      # graph JSON.
+      - name: Export SCIP index
+        run: rust-analyzer scip . --output target/kg/index.scip
 
       # See the `build` job: rebuild this workspace crate so the cache can
       # never keep an older embedded `assets/world-110m-land.geojson`.

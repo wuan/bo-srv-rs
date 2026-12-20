@@ -72,6 +72,8 @@ pub struct Impact {
     pub title: Option<String>,
     pub file: PathBuf,
     pub entries: Vec<Entry>,
+    /// Whether a SCIP index was loaded (controls the "Not included" footer).
+    pub scip_loaded: bool,
 }
 
 impl Impact {
@@ -95,12 +97,24 @@ impl Impact {
 /// Computes the impact of concept `id`, following `related` concepts up to
 /// `depth` levels.
 pub fn impact(graph: &Graph, id: &str, depth: usize) -> Result<Impact, String> {
+    impact_with_scip(graph, id, depth, false)
+}
+
+/// Like [`impact`], with `scip_loaded` indicating whether a SCIP index was
+/// loaded (so incoming `REFERENCES` edges are meaningful).
+pub fn impact_with_scip(
+    graph: &Graph,
+    id: &str,
+    depth: usize,
+    scip_loaded: bool,
+) -> Result<Impact, String> {
     let concept = find(graph, id)?;
     let mut builder = Builder {
         root: id.to_string(),
         graph,
         entries: Vec::new(),
         seen: BTreeSet::new(),
+        scip_loaded,
     };
     let mut visited = BTreeSet::from([id.to_string()]);
     builder.concept(id, None, depth, &mut visited);
@@ -113,6 +127,7 @@ pub fn impact(graph: &Graph, id: &str, depth: usize) -> Result<Impact, String> {
             .map(|l| l.file.clone())
             .unwrap_or_default(),
         entries: builder.entries,
+        scip_loaded,
     })
 }
 
@@ -165,6 +180,8 @@ struct Builder<'g> {
     /// `(section, reference)` already listed, so derived entries do not
     /// repeat authored ones.
     seen: BTreeSet<(Section, String)>,
+    /// Whether a SCIP index was loaded.
+    scip_loaded: bool,
 }
 
 impl Builder<'_> {
@@ -323,6 +340,35 @@ impl Builder<'_> {
             }
         }
 
+        // Incoming SCIP edges (REFERENCES and CALLS): for every code item
+        // reached so far, add its consumers found via the code graph.
+        if self.scip_loaded {
+            let code_refs: Vec<String> = self
+                .entries
+                .iter()
+                .filter(|e| e.section == Section::Code)
+                .map(|e| e.reference.clone())
+                .collect();
+            for item in code_refs {
+                for edge in graph.incoming(&item) {
+                    if !matches!(edge.kind, EdgeKind::References | EdgeKind::Calls) {
+                        continue;
+                    }
+                    let label = if edge.kind == EdgeKind::Calls {
+                        "via CALLS"
+                    } else {
+                        "via REFERENCES"
+                    };
+                    self.push(
+                        Section::Code,
+                        edge.from.clone(),
+                        Origin::Derived(label.to_string()),
+                        &via,
+                    );
+                }
+            }
+        }
+
         // Related concepts.
         if depth == 0 {
             return;
@@ -425,10 +471,12 @@ pub fn render(impact: &Impact, root: &Path) -> String {
     for file in files {
         let _ = writeln!(out, "  {}", file.display());
     }
-    let _ = writeln!(
-        out,
-        "\nNot included: callers and other users of the code items above; use a code graph for those."
-    );
+    if !impact.scip_loaded {
+        let _ = writeln!(
+            out,
+            "\nNot included: callers and other users of the code items above; use a code graph for those."
+        );
+    }
     out
 }
 

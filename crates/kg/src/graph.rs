@@ -112,6 +112,10 @@ pub enum EdgeKind {
     FixturesIn,
     DecidedIn,
     Related,
+    /// Item → Item, from a SCIP index occurrence (extractor scip).
+    References,
+    /// Item → Item, from a SCIP occurrence that is a call site (extractor scip).
+    Calls,
 }
 
 impl EdgeKind {
@@ -133,6 +137,8 @@ impl EdgeKind {
             EdgeKind::FixturesIn => "FIXTURES_IN",
             EdgeKind::DecidedIn => "DECIDED_IN",
             EdgeKind::Related => "RELATED",
+            EdgeKind::References => "REFERENCES",
+            EdgeKind::Calls => "CALLS",
         }
     }
 
@@ -196,6 +202,8 @@ pub enum Extractor {
     Verifies,
     /// Front matter of `kg/concepts/` (authored).
     Authored,
+    /// rust-analyzer SCIP index (`target/kg/index.scip`).
+    Scip,
 }
 
 impl Extractor {
@@ -205,6 +213,7 @@ impl Extractor {
             Extractor::Design => "design",
             Extractor::Verifies => "verifies",
             Extractor::Authored => "authored",
+            Extractor::Scip => "scip",
         }
     }
 }

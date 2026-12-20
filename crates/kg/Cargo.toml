@@ -18,3 +18,6 @@ spec-model = { path = "../spec-model" }
 syn = { version = "3", features = ["full", "visit"] }
 clap = { version = "4", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+scip = "0.10"
+protobuf = "3"
+proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -66,6 +66,12 @@ name; run it as `cargo run -q -p kg -- <command>`. IDs are typed:
 
 Every command takes `--json`.
 
+`kg build` also reads `target/kg/index.scip` when it exists (export it with
+`rust-analyzer scip . --output target/kg/index.scip`) and adds `REFERENCES`
+edges from the code graph, so `kg impact` lists callers and other users of
+reached code items. `kg` warns when the index is older than the newest file
+under `src/`.
+
 ## Testing
 
 - `cargo test` covers the main crate; `cargo test --workspace` adds the tooling crates in `crates/`.

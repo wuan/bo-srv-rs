@@ -16,6 +16,7 @@ pub mod links;
 pub mod lint;
 pub mod query;
 pub mod resolve;
+pub mod scip;
 pub mod stale;
 
 use std::io;
@@ -174,8 +175,9 @@ pub fn run_impact(options: &ImpactOptions, target: &str) -> Result<Vec<impact::I
             found
         }
     };
+    let scip_loaded = scip::index_exists(&options.root);
     targets
         .iter()
-        .map(|id| impact::impact(&graph, id, options.depth))
+        .map(|id| impact::impact_with_scip(&graph, id, options.depth, scip_loaded))
         .collect()
 }

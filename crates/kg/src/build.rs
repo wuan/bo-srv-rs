@@ -18,9 +18,11 @@ use crate::decisions;
 use crate::graph::{Edge, EdgeKind, Extractor, Graph, Node, NodeKind, Provenance};
 use crate::links::Link;
 use crate::resolve::{self, Location, Resolver};
+use crate::scip;
 
 /// Builds the graph. `concepts` are the parsed concept files; `resolver`
-/// must know their IDs.
+/// must know their IDs. When `target/kg/index.scip` exists under the root,
+/// its `REFERENCES` edges are added too.
 pub fn build(resolver: &Resolver, links: &[Link], concepts: &[Concept]) -> Graph {
     let mut graph = Graph::default();
     specs(&mut graph, resolver.root(), resolver.specs());
@@ -32,7 +34,61 @@ pub fn build(resolver: &Resolver, links: &[Link], concepts: &[Concept]) -> Graph
     for concept in concepts {
         concept_edges(&mut graph, resolver, concept);
     }
+    scip_edges(&mut graph, resolver);
     graph
+}
+
+/// Adds `REFERENCES` edges from `target/kg/index.scip` when it exists,
+/// creating `Item` nodes for targets that have none yet.
+fn scip_edges(graph: &mut Graph, resolver: &Resolver) {
+    let root = resolver.root();
+    let index_path = root.join("target/kg/index.scip");
+    if !index_path.is_file() {
+        return;
+    }
+    let Ok(references) = scip::load(&index_path, root) else {
+        return;
+    };
+    for reference in references {
+        // Ensure the target node exists.
+        if !graph.contains(&reference.to_id) {
+            if let Some(location) = resolver.locate(&reference.to_id) {
+                graph.add_node(Node {
+                    id: reference.to_id.clone(),
+                    kind: NodeKind::Item,
+                    title: None,
+                    location: Some(location),
+                    status: None,
+                });
+            }
+        }
+        // Ensure the source node exists.
+        if !graph.contains(&reference.from_id) {
+            if let Some(location) = resolver.locate(&reference.from_id) {
+                graph.add_node(Node {
+                    id: reference.from_id.clone(),
+                    kind: NodeKind::Item,
+                    title: None,
+                    location: Some(location),
+                    status: None,
+                });
+            }
+        }
+        let kind = if reference.is_call {
+            EdgeKind::Calls
+        } else {
+            EdgeKind::References
+        };
+        graph.add_edge(Edge {
+            from: reference.from_id,
+            kind,
+            to: reference.to_id,
+            provenance: Provenance {
+                extractor: Extractor::Scip,
+                location: reference.location,
+            },
+        });
+    }
 }
 
 fn at(file: &Path, line: usize) -> Location {
