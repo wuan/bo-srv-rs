@@ -132,7 +132,9 @@ jobs:
       # edges from the code graph. Cached under target/kg/ alongside the
       # graph JSON.
       - name: Export SCIP index
-        run: rust-analyzer scip . --output target/kg/index.scip
+        run: |
+          mkdir -p target/kg
+          rust-analyzer scip . --output target/kg/index.scip
 
       # See the `build` job: rebuild this workspace crate so the cache can
       # never keep an older embedded `assets/world-110m-land.geojson`.
